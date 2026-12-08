@@ -1,4 +1,5 @@
 import { Rectangle, Texture } from 'pixi.js';
+import type { Resource } from '../data/resources';
 import type { UnitType } from '../data/units';
 import { type FrameRect, recolorTeam } from './assets/aseprite';
 import type { UnitOverride } from './assets/overrides';
@@ -30,11 +31,16 @@ export function drawnDir(dir: Dir8): { readonly dir: Direction; readonly flip: b
   return DRAWN[dir];
 }
 
-/** Dirección de un vector en pantalla (x a la derecha, y hacia abajo). */
-export function dirFromScreen(dx: number, dy: number): Dir8 {
-  // 0 = este; el ángulo crece en sentido horario porque la y de la pantalla va hacia abajo.
-  const sector = Math.round((Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
-  return (['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'] as const)[sector];
+/** Dirección en pantalla, con un pequeño margen para que el sprite no oscile en los límites de un sector. */
+export function dirFromScreen(dx: number, dy: number, previous?: Dir8): Dir8 {
+  if (dx === 0 && dy === 0) return previous ?? 'E';
+  const step = Math.PI / 4;
+  const angle = Math.atan2(-dx, dy);
+  if (previous !== undefined) {
+    const difference = angle - DIR8.indexOf(previous) * step;
+    if (Math.cos(difference) >= Math.cos(26 * Math.PI / 180)) return previous;
+  }
+  return DIR8[Math.round(angle / step + DIR8.length) % DIR8.length];
 }
 
 /** Hacia qué lado de la pantalla mira (−1 izquierda, 1 derecha, 0 de frente o de espaldas). */
@@ -56,9 +62,9 @@ export interface UnitArt {
   model(type: UnitType): UnitModel;
   /**
    * Fotograma de una animación en una dirección (con `f` dentro de los de la animación). `look` elige el aspecto
-   * (aldeano o aldeana) y `job` la herramienta que lleva al andar y en reposo.
+   * (aldeano o aldeana), `job` su herramienta y `load` el recurso que transporta al andar o en reposo.
    */
-  frame(type: UnitType, player: number, anim: AnimName, dir: Dir8, f: number, look?: number, job?: Job): UnitFrame;
+  frame(type: UnitType, player: number, anim: AnimName, dir: Dir8, f: number, look?: number, job?: Job, load?: Resource): UnitFrame;
   /** Fotogramas de una animación (para efectos como la muerte). */
   frames(type: UnitType, player: number, anim: AnimName, dir: Dir8, look?: number): readonly UnitFrame[];
   /** Sombra en el suelo, bajo los pies. */
@@ -89,10 +95,10 @@ export function lookOf(m: UnitModel, look: number): number {
  * Píxeles de un fotograma de una figura generada: la pose, el giro de las vistas de frente y de espaldas de
  * los cuadrúpedos y el rasterizado. `k` pinta la figura a más resolución (retratos). La galería lo usa tal cual.
  */
-export function drawUnitFrame(m: UnitModel, team: readonly [string, string, string], anim: AnimName, dir: Direction, f: number, look = 0, job: Job = Job.None, k = 1): RasterResult {
-  let prims = m.pose(anim, f, look, job);
+export function drawUnitFrame(m: UnitModel, team: readonly [string, string, string], anim: AnimName, dir: Direction, f: number, look = 0, job: Job = Job.None, k = 1, load?: Resource): RasterResult {
+  let prims = m.pose(anim, f, look, job, load);
   if (k !== 1) prims = prims.map((q) => ({ ...q, center: [q.center[0] * k, q.center[1] * k, q.center[2] * k] as const, half: [q.half[0] * k, q.half[1] * k, q.half[2] * k] as const }));
-  if (m.turn && (dir === 'S' || dir === 'N')) {
+  if (m.turn && anim !== 'walk' && (dir === 'S' || dir === 'N')) {
     const deg = dir === 'S' ? m.turn : -m.turn;
     prims = transformPrims(prims, (p) => yaw(p, deg), (v) => yaw(v, deg));
   }
@@ -225,10 +231,10 @@ export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = n
   };
 
   /** Píxeles de un fotograma: pintado con el modelador, o recortado (y recoloreado) de la hoja de Aseprite. */
-  const renderFrame = (type: UnitType, player: number, anim: AnimName, dir: Direction, f: number, look = 0, job: Job = Job.None): RasterResult => {
+  const renderFrame = (type: UnitType, player: number, anim: AnimName, dir: Direction, f: number, look = 0, job: Job = Job.None, load?: Resource): RasterResult => {
     const m = modelOf(type);
     const o = overrides.get(type);
-    if (!o) return drawUnitFrame(m, TEAM_COLORS[player], anim, dir, f, look, job, UNIT_DETAIL);
+    if (!o) return drawUnitFrame(m, TEAM_COLORS[player], anim, dir, f, look, job, UNIT_DETAIL, load);
     const byDir = o.sheet.anims.get(anim) ?? o.sheet.anims.get('idle')!;
     const frames = byDir.get(dir) ?? byDir.get('S') ?? [...byDir.values()][0];
     return upscale(cut(o.pixels, frames[f % frames.length], m.cell, teamRamp(TEAM_COLORS[player])), UNIT_DETAIL);
@@ -245,13 +251,13 @@ export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = n
   let syncSpent = 0;
   const SYNC_BUDGET_MS = 8;
 
-  const sheetOf = (type: UnitType, player: number, look: number, job: Job): Sheet => {
-    const key = `${type}:${player}:${look}:${job}`;
+  const sheetOf = (type: UnitType, player: number, look: number, job: Job, load?: Resource): Sheet => {
+    const key = `${type}:${player}:${look}:${job}:${load ?? '-'}`;
     let sheet = sheets.get(key);
     if (sheet) return sheet;
     const m = modelOf(type);
     const cell = m.cell * UNIT_DETAIL;
-    const anims = job === Job.None ? m.anims : m.anims.filter((a) => JOB_ANIMS.includes(a.name));
+    const anims = job === Job.None && load === undefined ? m.anims : m.anims.filter((a) => JOB_ANIMS.includes(a.name));
     const total = anims.reduce((n, a) => n + a.frames, 0);
     const canvas = document.createElement('canvas');
     canvas.width = cell * total;
@@ -285,7 +291,7 @@ export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = n
       const k = `${d}:${anim}:${f}`;
       if (drawn.has(k)) return false;
       drawn.add(k);
-      const r = renderFrame(type, player, anim, DIRECTIONS[d], f, look, job);
+      const r = renderFrame(type, player, anim, DIRECTIONS[d], f, look, job, load);
       ctx.putImageData(new ImageData(new Uint8ClampedArray(r.rgba), cell, cell), (column.get(anim)! + f) * cell, d * cell);
       return true;
     };
@@ -346,11 +352,13 @@ export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = n
     return sheet;
   };
 
-  /** Aspecto y oficio que de verdad cambian el dibujo (los que no, comparten hoja). */
-  const variantOf = (type: UnitType, anim: AnimName, look: number, job: Job): [number, Job] => {
+  /** Aspecto, herramienta o carga que cambian esta animación (los demás comparten hoja). */
+  const variantOf = (type: UnitType, anim: AnimName, look: number, job: Job, load?: Resource): [number, Job, Resource?] => {
     if (overrides.has(type)) return [0, Job.None];
     const m = modelOf(type);
-    return [lookOf(m, look), m.jobs && JOB_ANIMS.includes(anim) ? job : Job.None];
+    const lk = lookOf(m, look);
+    if (!m.jobs || !JOB_ANIMS.includes(anim)) return [lk, Job.None];
+    return load === undefined ? [lk, job] : [lk, Job.None, load];
   };
 
   const ringCanvas = document.createElement('canvas');
@@ -370,10 +378,10 @@ export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = n
 
   const art: UnitArt = {
     model: modelOf,
-    frame(type, player, anim, dir, f, look = 0, job = Job.None) {
+    frame(type, player, anim, dir, f, look = 0, job = Job.None, load) {
       const drawn = DRAWN[dir];
-      const [lk, jb] = variantOf(type, anim, look, job);
-      const sheet = sheetOf(type, clampPlayer(player), lk, jb);
+      const [lk, jb, resource] = variantOf(type, anim, look, job, load);
+      const sheet = sheetOf(type, clampPlayer(player), lk, jb, resource);
       const d = DIRECTIONS.indexOf(drawn.dir);
       const shown: AnimName = sheet.textures[d].has(anim) ? anim : 'idle';
       const list = sheet.textures[d].get(shown)!;

@@ -3,7 +3,7 @@ import { ERA_DEFS } from '../data/eras';
 import { Resource } from '../data/resources';
 import { TECH_COUNT, TECH_DEFS, type TechType } from '../data/techs';
 import { NodeType } from '../data/nodes';
-import { UNIT_DEFS, type UnitType } from '../data/units';
+import { UNIT_DEFS, isNavalUnit, type UnitType } from '../data/units';
 import { FP_ONE, fixedToTile, tileCenterFixed } from '../engine/fixed';
 import type { Command } from './commands';
 import { Stance } from '../data/combat';
@@ -69,6 +69,7 @@ export function applyCommand(sim: Simulation, command: Command): void {
       const target = command.target;
       if (!isOwnBuilding(sim, command.player, target) || garrisonCapacity(sim, target) === 0) break;
       for (const id of owned(sim, command.player, command.units, Comp.Mover)) {
+        if (isNavalUnit(sim.entities.unitType[id])) continue;
         resetOrder(sim, id, Order.Garrison);
         sim.entities.orderTarget[id] = target;
         sim.entities.taskFails[id] = 0;
@@ -208,6 +209,12 @@ export function moveGroup(sim: Simulation, ids: readonly number[], rawX: number,
   const grid = sim.grid;
   const x = Math.max(0, Math.min(grid.width * FP_ONE - 1, rawX | 0));
   const y = Math.max(0, Math.min(grid.height * FP_ONE - 1, rawY | 0));
+  const ships = ids.filter((id) => isNavalUnit(e.unitType[id]));
+  if (ships.length > 0) {
+    moveToSlots(sim, ships, x, y, true);
+    ids = ids.filter((id) => !isNavalUnit(e.unitType[id]));
+    if (ids.length === 0) return;
+  }
   const goals = formation ? formationGoals(sim, ids, x, y) : null;
   if (goals) {
     // Normalmente el paso lo marca el soldado más lento; al escoltar, también se espera al apoyo.
@@ -222,10 +229,16 @@ export function moveGroup(sim: Simulation, ids: readonly number[], rawX: number,
     }
     return;
   }
+  moveToSlots(sim, ids, x, y);
+}
+
+function moveToSlots(sim: Simulation, ids: readonly number[], x: number, y: number, naval = false): void {
+  const e = sim.entities;
+  const grid = sim.grid;
   const tx = fixedToTile(x);
   const ty = fixedToTile(y);
 
-  const slots = nearestPassableTiles(grid, tx, ty, ids.length);
+  const slots = nearestPassableTiles(grid, tx, ty, ids.length, undefined, naval);
   if (slots.length === 0) return;
   // Las unidades más cercanas al destino ocupan los huecos más cercanos.
   const order = ids

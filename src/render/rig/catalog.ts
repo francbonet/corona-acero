@@ -1,4 +1,6 @@
+import type { Resource } from '../../data/resources';
 import { UnitType } from '../../data/units';
+import { GALLOP_STRIDE, gallopBody } from './equine-gallop';
 import type { Prim } from './raster';
 import {
   type BeastLook,
@@ -12,6 +14,7 @@ import {
   human,
   ram,
   rider,
+  scoutBoat,
   tradeCart,
   trebuchet,
 } from './models';
@@ -57,7 +60,7 @@ export interface UnitModel {
    * con el reloj, para que los pies no patinen.
    */
   readonly stride?: number;
-  pose(anim: AnimName, frame: number, look?: number, job?: Job): Prim[];
+  pose(anim: AnimName, frame: number, look?: number, job?: Job, load?: Resource): Prim[];
 }
 
 /** Escala una figura entera desde los pies (animales más grandes sin rehacer sus medidas). */
@@ -67,6 +70,7 @@ function scaled(prims: Prim[], k: number): Prim[] {
 
 // Celda con margen para las armas levantadas, las lanzas y los cuerpos tendidos.
 const SMALL = { cell: 40, originX: 20, originY: 35 } as const;
+const FOOT = { cell: 48, originX: 24, originY: 39 } as const;
 const LARGE = { cell: 48, originX: 24, originY: 42 } as const;
 
 /** Fotogramas de un ciclo de andar (dos pasos). */
@@ -115,21 +119,21 @@ function styleOf(w: Weapon): Style {
 function rest(style: Style): HumanPose {
   switch (style) {
     case 'thrust':
-      return { armR: 18, tool: 155, armL: 10 };
+      return { armR: 17, elbowR: 20, tool: 135, armL: 6, elbowL: 12, lean: 2 };
     case 'couch':
-      return { armR: 40, tool: 60, armL: 30 };
+      return { armR: 39, tool: 57, armL: 25, elbowL: 26, lean: 4 };
     case 'bow':
-      return { armR: 8, armL: 14 };
+      return { armR: 9, elbowR: 12 };
     case 'crossbow':
       return { armR: 42, armL: 48 };
     case 'gun':
-      return { armR: 36, armL: 52 };
+      return { lean: 3 };
     case 'staff':
-      return { armR: 22, armL: 8 };
+      return { armR: 16, elbowR: 36, armL: 7, lean: 6 };
     case 'throw':
       return { armR: 30, tool: 120, armL: 20 };
     default:
-      return { armR: 14, tool: 55, armL: 12 };
+      return { armR: 9, elbowR: 16, tool: 33, armL: 14 };
   }
 }
 
@@ -153,10 +157,10 @@ const ATTACKS: Readonly<Record<Style, readonly HumanPose[]>> = {
     { armR: 70, tool: 20, armL: 30, thrust: 0 },
   ],
   bow: [
-    { armL: 88, armR: 80, drawn: false },
-    { armL: 90, armR: 88, armROut: 2, drawn: true },
-    { armL: 88, armR: 70, drawn: false },
-    { armL: 60, armR: 40, drawn: false },
+    { aim: 0.62, legL: 9, legR: -11, lean: 3 },
+    { aim: 1, drawn: true, legL: 13, legR: -14 },
+    { aim: 0.92, legL: 13, legR: -14, lean: -4 },
+    { aim: 0.29, legL: 6, legR: -9, lean: 2 },
   ],
   crossbow: [
     { armR: 78, armL: 84 },
@@ -165,10 +169,10 @@ const ATTACKS: Readonly<Record<Style, readonly HumanPose[]>> = {
     { armR: 40, armL: 50, lean: 8 },
   ],
   gun: [
-    { armR: 82, armL: 86, drawn: true },
-    { armR: 84, armL: 88, drawn: true, lean: -6 },
-    { armR: 50, armL: 60 },
-    { armR: 30, armL: 70, lean: 6 },
+    { aim: 0.87, legL: 14, legR: -11, lean: 7 },
+    { aim: 1, legL: 14, legR: -11, thrust: -0.55, lean: -5 },
+    { aim: 0.48, legL: 11, legR: -9, lean: 3 },
+    { aim: 0.12, legL: 7, legR: -8, lean: 6 },
   ],
   staff: [
     { armR: 60, armL: 20 },
@@ -240,9 +244,8 @@ function humanPose(look: HumanLook, anim: AnimName, f: number, job: Job = Job.No
   const base: HumanPose = carried ? { ...rest(style), ...carried.pose, weapon: carried.weapon } : rest(style);
   switch (anim) {
     case 'idle': {
-      // Sin arma, los codos algo doblados: los brazos dejan de parecer palos.
       const relaxed = look.weapon === 'none' ? { elbowL: base.elbowL ?? 14, elbowR: base.elbowR ?? 14 } : {};
-      return { ...base, ...relaxed, armL: (base.armL ?? 0) + f * 3, armR: (base.armR ?? 0) + (style === 'melee' && !carried ? f * 2 : 0) };
+      return { legL: 6, legR: -8, ...base, ...relaxed, armL: (base.armL ?? 0) + f * 3, armR: (base.armR ?? 0) + (style === 'melee' && !carried ? f * 2 : 0) };
     }
     case 'walk': {
       // Medio paso de desfase: así los fotogramas son poses distintas. La pierna que avanza dobla mucho la
@@ -254,14 +257,15 @@ function humanPose(look: HumanLook, anim: AnimName, f: number, job: Job = Job.No
       const swingR = carried?.hand === 'R' ? 4 : style === 'melee' || style === 'staff' || style === 'bow' ? 18 : 6;
       const swingL = carried?.hand === 'L' ? 4 : 18;
       const knee = (k: number) => 1.9 * Math.max(0, k) ** 1.3 + 0.25 * Math.max(0, -k);
+      const step = look.dress || look.robe ? 0.79 : 1;
       return {
         ...base,
         bob: -0.8 * s * s,
         lean: (base.lean ?? 0) + 3,
-        legL: 24 * s,
-        legR: -24 * s,
-        kneeL: knee(c),
-        kneeR: knee(-c),
+        legL: 24 * s * step,
+        legR: -24 * s * step,
+        kneeL: knee(c) * step,
+        kneeR: knee(-c) * step,
         armL: (base.armL ?? 0) - swingL * s,
         armR: (base.armR ?? 0) + swingR * s,
         ...(look.weapon === 'none' ? { elbowL: base.elbowL ?? 12 + 16 * Math.max(0, -s), elbowR: base.elbowR ?? 12 + 16 * Math.max(0, s) } : {}),
@@ -283,32 +287,54 @@ function humanPose(look: HumanLook, anim: AnimName, f: number, job: Job = Job.No
 }
 
 function infantry(look: HumanLook, anims: readonly AnimSpec[] = HUMAN_ANIMS): UnitModel {
-  return { ...SMALL, anims, bigRing: false, stride: HUMAN_STRIDE, pose: (anim, f) => human(look, humanPose(look, anim, f)) };
+  return { ...FOOT, anims, bigRing: false, stride: HUMAN_STRIDE, pose: (anim, f) => human(look, humanPose(look, anim, f)) };
 }
 
 /** Casillas por ciclo de andar de una persona (dos pasos). */
 const HUMAN_STRIDE = 0.7;
 
+const GALLOP_FRAMES = 24;
+const CAVALRY_ANIMS = HUMAN_ANIMS.map((spec) => spec.name === 'walk' ? { ...spec, frames: GALLOP_FRAMES, frameMs: 32 } : spec);
+
+function horseWalk(phase: number): BeastPose {
+  const beat = 4 * Math.PI * phase;
+  return { walk: phase, bob: 0.19 * Math.cos(beat), headDown: 5 + 6 * Math.sin(beat - 0.48) };
+}
+
 function cavalry(look: HumanLook, horse: BeastLook = HORSE): UnitModel {
   return {
     // Celda grande: el caballo, más largo, cabe también cuando cae de lado.
     ...LARGE,
-    anims: HUMAN_ANIMS,
+    anims: CAVALRY_ANIMS,
     bigRing: true,
     turn: 28,
-    // Un ciclo del paso del caballo avanza lo que recorren sus cascos (unas 0,7 casillas).
-    stride: 0.75,
+    stride: GALLOP_STRIDE,
     pose: (anim, f) => {
+      if (anim === 'walk') {
+        const phase = (f + 0.26) / GALLOP_FRAMES;
+        const beat = 2 * Math.PI * phase;
+        const motion = gallopBody(phase);
+        const seat = rest(styleOf(look.weapon));
+        return rider(
+          look, horse,
+          {
+            ...seat,
+            lean: (seat.lean ?? 0) + 9.5 + 2.4 * Math.sin(beat - 0.58) - motion.bodyPitch * 0.62,
+            bob: 0.18 + 0.16 * Math.sin(beat - 1.13),
+            armL: 32,
+            elbowL: 35 + 5 * Math.sin(beat + 0.29),
+          },
+          { gallop: phase, ...motion },
+        );
+      }
       const hp = humanPose(look, anim === 'die' ? 'idle' : anim, anim === 'die' ? 0 : f);
       const bp: BeastPose =
-        anim === 'walk'
-          ? { gait: (2 * Math.PI * f) / WALK_FRAMES, stride: 26, bob: -0.2 * (1 - Math.cos((4 * Math.PI * f) / WALK_FRAMES)) }
-          : anim === 'die'
-            ? { fall: [0, 22, 50, 76, 90][f] }
-            : anim === 'attack'
-              ? { headDown: [0, 8, 4, 0][f] }
-              : { headDown: f * 6 };
-      return rider(look, horse, hp, bp);
+        anim === 'die'
+          ? { fall: [0, 22, 50, 76, 90][f] }
+          : anim === 'attack'
+            ? { headDown: [0, 8, 4, 0][f] }
+            : { headDown: f * 6 };
+      return rider(look, horse, bp.fall ? { ...hp, weapon: 'none' } : hp, bp);
     },
   };
 }
@@ -352,24 +378,25 @@ function wreck(prims: Prim[], f: number): Prim[] {
 
 /** Aldeanos y aldeanas: cada aldeano de la partida lleva uno de estos aspectos. */
 const VILLAGERS: readonly { readonly name: string; readonly look: HumanLook }[] = [
-  { name: 'Campesino', look: { tunic: 'team', sleeves: 'linen', legs: 'pants', head: 'straw', weapon: 'none', belt: true, skirt: true, pouch: true, beard: true } },
-  { name: 'Campesina', look: { tunic: 'team', sleeves: 'linen', head: 'kerchief', weapon: 'none', dress: true, apron: 'linen', hairMat: 'hairBlond', skin: 'skinPale' } },
-  { name: 'Mozo', look: { tunic: 'team', sleeves: 'brown', legs: 'pants', head: 'felt', weapon: 'none', belt: true, skirt: true, hairMat: 'hairRed', skin: 'skinPale' } },
-  { name: 'Moza', look: { tunic: 'team', sleeves: 'brown', head: 'linenCoif', weapon: 'none', dress: true, apron: 'wool', hair: 'bun', skin: 'skinDark' } },
+  { name: 'Campesino', look: { tunic: 'oliveWool', sleeves: 'undyed', legs: 'pants', head: 'hair', weapon: 'none', belt: true, trim: true, skirt: true, pouch: true, beard: true } },
+  { name: 'Campesina', look: { tunic: 'russetWool', sleeves: 'russetWool', head: 'kerchief', weapon: 'none', dress: true, apron: 'undyed', trim: true, skin: 'skinPale' } },
+  { name: 'Mozo', look: { tunic: 'slateWool', sleeves: 'undyed', legs: 'pants', head: 'hair', weapon: 'none', belt: true, trim: true, skirt: true, hair: 'long', hairMat: 'hairRed', skin: 'skinPale' } },
+  { name: 'Moza', look: { tunic: 'oliveWool', sleeves: 'oliveWool', head: 'linenCoif', weapon: 'none', dress: true, apron: 'undyed', trim: true, hair: 'bun', skin: 'skinDark' } },
 ];
 const villager = VILLAGERS[0].look;
 
 function villagers(): UnitModel {
   return {
-    ...SMALL,
+    ...FOOT,
     anims: VILLAGER_ANIMS,
     bigRing: false,
     looks: VILLAGERS.map((v) => v.name),
     jobs: true,
     stride: HUMAN_STRIDE,
-    pose: (anim, f, look = 0, job = Job.None) => {
+    pose: (anim, f, look = 0, job = Job.None, resource) => {
       const l = VILLAGERS[((look % VILLAGERS.length) + VILLAGERS.length) % VILLAGERS.length].look;
-      return human(l, humanPose(l, anim, f, job));
+      const load = anim === 'idle' || anim === 'walk' ? resource : undefined;
+      return human(l, { ...humanPose(l, anim, f, load === undefined ? job : Job.None), load });
     },
   };
 }
@@ -379,60 +406,60 @@ function make(type: UnitType): UnitModel {
     case UnitType.Villager:
       return villagers();
     case UnitType.Militia:
-      return infantry({ tunic: 'team', sleeves: 'linen', head: 'cap', headMat: 'leather', weapon: 'sword', shield: 'round', belt: true });
+      return infantry({ tunic: 'gambeson', sleeves: 'gambeson', head: 'cap', headMat: 'felt', weapon: 'sword', shield: 'round', belt: true, skirt: true, trim: true, pouch: true });
     case UnitType.ManAtArms:
-      return infantry({ tunic: 'team', sleeves: 'mail', head: 'nasal', weapon: 'sword', shield: 'kite', belt: true });
+      return infantry({ tunic: 'teamCloth', sleeves: 'mail', head: 'nasal', weapon: 'sword', shield: 'kite', belt: true, skirt: true });
     case UnitType.Swordsman:
-      return infantry({ tunic: 'team', sleeves: 'mail', legs: 'mail', head: 'kettle', weapon: 'bigSword', shield: 'kite', belt: true });
+      return infantry({ tunic: 'mail', sleeves: 'mail', legs: 'mail', head: 'kettle', weapon: 'bigSword', shield: 'kite', belt: true, skirt: true, sash: true });
     case UnitType.VeteranSwordsman:
       return infantry({ tunic: 'steel', sleeves: 'steel', legs: 'mail', head: 'sallet', weapon: 'bigSword', sash: true });
     case UnitType.Spearman:
-      return infantry({ tunic: 'team', sleeves: 'leather', head: 'cap', headMat: 'leather', weapon: 'spear', belt: true });
+      return infantry({ tunic: 'teamCloth', sleeves: 'gambeson', head: 'cap', headMat: 'leather', weapon: 'spear', belt: true, skirt: true });
     case UnitType.Pikeman:
-      return infantry({ tunic: 'team', sleeves: 'mail', head: 'kettle', weapon: 'pike', belt: true });
+      return infantry({ tunic: 'gambeson', sleeves: 'mail', head: 'kettle', weapon: 'pike', belt: true, skirt: true, sash: true });
     case UnitType.Halberdier:
-      return infantry({ tunic: 'team', sleeves: 'steel', legs: 'mail', head: 'sallet', weapon: 'halberd', belt: true });
+      return infantry({ tunic: 'steel', sleeves: 'steel', legs: 'mail', head: 'sallet', weapon: 'halberd', sash: true });
     case UnitType.Archer:
-      return infantry({ tunic: 'team', sleeves: 'linen', head: 'cap', headMat: 'brown', weapon: 'bow', belt: true });
+      return infantry({ tunic: 'teamCloth', sleeves: 'undyed', head: 'chaperon', headMat: 'oliveWool', weapon: 'bow', belt: true, skirt: true });
     case UnitType.Crossbowman:
-      return infantry({ tunic: 'team', sleeves: 'leather', head: 'kettle', weapon: 'crossbow', belt: true });
+      return infantry({ tunic: 'teamCloth', sleeves: 'gambeson', head: 'kettle', weapon: 'crossbow', belt: true, skirt: true });
     case UnitType.Paveser:
-      return infantry({ tunic: 'team', sleeves: 'mail', head: 'kettle', weapon: 'crossbow', shield: 'pavise', belt: true });
+      return infantry({ tunic: 'gambeson', sleeves: 'mail', head: 'kettle', weapon: 'crossbow', shield: 'pavise', belt: true, trim: true });
     case UnitType.Arquebusier:
-      return infantry({ tunic: 'team', sleeves: 'linen', head: 'sallet', headMat: 'iron', weapon: 'arquebus', belt: true });
+      return infantry({ tunic: 'teamCloth', sleeves: 'gambeson', head: 'openSallet', headMat: 'iron', weapon: 'arquebus', belt: true, pouch: true });
     case UnitType.Almogavar:
       // Almogàver: sin armadura, pellissa de piel blanca, gorro rojo, capa corta y azcona.
-      return infantry({ tunic: 'team', sleeves: 'wool', legs: 'pants', head: 'cap', headMat: 'berry', weapon: 'spear', belt: true, pouch: true, beard: true, cloak: 'teamDark' });
+      return infantry({ tunic: 'undyed', sleeves: 'gambeson', legs: 'pants', head: 'cap', headMat: 'russetWool', weapon: 'spear', belt: true, skirt: true, trim: true, pouch: true, beard: true, cloak: 'teamCloth' });
     case UnitType.Gazi:
       // Gazí: turbante, túnica corta, adarga de cuero y espada; sin armadura.
-      return infantry({ tunic: 'team', sleeves: 'linen', legs: 'pants', head: 'turban', headMat: 'wool', weapon: 'sword', shield: 'adarga', belt: true, beard: true, skin: 'skinDark' });
+      return infantry({ tunic: 'teamCloth', sleeves: 'undyed', legs: 'pants', head: 'turban', headMat: 'linen', weapon: 'sword', shield: 'adarga', belt: true, skirt: true, beard: true, skin: 'skinDark' });
     case UnitType.Besteiro:
       // Besteiro do conto: milicia de concejo con gorro de fieltro, jubón de cuero, capa y ballesta.
-      return infantry({ tunic: 'team', sleeves: 'leather', head: 'felt', weapon: 'crossbow', belt: true, pouch: true, cloak: 'teamDark' });
+      return infantry({ tunic: 'leather', sleeves: 'gambeson', head: 'felt', weapon: 'crossbow', belt: true, trim: true, pouch: true, cloak: 'teamCloth' });
     case UnitType.Schiltron:
       // Schiltron: piquero escocés con bacinete, jubón acolchado, rodela y pica larga.
-      return infantry({ tunic: 'team', sleeves: 'wool', legs: 'pants', head: 'nasal', weapon: 'pike', shield: 'round', belt: true, beard: true, hairMat: 'hairRed' });
+      return infantry({ tunic: 'gambeson', sleeves: 'gambeson', legs: 'pants', head: 'nasal', weapon: 'pike', shield: 'round', belt: true, skirt: true, trim: true, beard: true, hairMat: 'hairRed' });
     case UnitType.Longbowman:
-      return infantry({ tunic: 'team', sleeves: 'linen', head: 'coif', headMat: 'linen', weapon: 'longbow', belt: true, hairMat: 'hairBlond' });
+      return infantry({ tunic: 'teamCloth', sleeves: 'russetWool', head: 'linenCoif', headMat: 'undyed', weapon: 'longbow', belt: true, skirt: true });
     case UnitType.Monk:
-      return infantry({ tunic: 'monk', head: 'hood', weapon: 'staff', robe: true, belt: false });
+      return infantry({ tunic: 'monk', head: 'hood', weapon: 'staff', robe: true, trim: true });
     case UnitType.Scout:
       // Batidor: jinete ligero con chaperón de paño, capa y una lanza corta, sobre un rocín bayo.
       return cavalry(
-        { tunic: 'team', sleeves: 'linen', head: 'chaperon', headMat: 'brown', weapon: 'spear', belt: true, cloak: 'teamDark', hairMat: 'hairBlond' },
+        { tunic: 'gambeson', sleeves: 'undyed', head: 'chaperon', headMat: 'brown', weapon: 'spear', belt: true, cloak: 'teamCloth' },
         { ...HORSE, coat: 'horseDun', body: [4.2, 4.4, 11.6], legThick: 1.15 },
       );
     case UnitType.LightCavalry:
-      return cavalry({ tunic: 'team', sleeves: 'mail', head: 'nasal', weapon: 'sword', shield: 'round' });
+      return cavalry({ tunic: 'teamCloth', sleeves: 'mail', head: 'nasal', weapon: 'sword', shield: 'round' });
     case UnitType.VeteranLightCavalry:
-      return cavalry({ tunic: 'team', sleeves: 'mail', head: 'kettle', weapon: 'sword', shield: 'kite' }, { ...HORSE, coat: 'horseDark' });
+      return cavalry({ tunic: 'mail', sleeves: 'mail', head: 'kettle', weapon: 'sword', shield: 'kite', sash: true }, { ...HORSE, coat: 'horseDark' });
     case UnitType.Jinete:
-      return cavalry({ tunic: 'team', sleeves: 'linen', head: 'turban', weapon: 'javelin', shield: 'adarga' }, { ...HORSE, coat: 'horseGrey' });
+      return cavalry({ tunic: 'teamCloth', sleeves: 'undyed', head: 'turban', weapon: 'javelin', shield: 'adarga' }, { ...HORSE, coat: 'horseGrey' });
     case UnitType.Gendarme:
       // Gendarme: arnés blanco completo, celada y lanza, sobre un caballo oscuro con barda.
       return cavalry({ tunic: 'steel', sleeves: 'steel', legs: 'steel', head: 'sallet', weapon: 'lance', sash: true }, { ...HORSE, coat: 'horseDark', barding: true });
     case UnitType.Knight:
-      return cavalry({ tunic: 'team', sleeves: 'mail', head: 'great', weapon: 'lance', shield: 'kite' }, { ...HORSE, coat: 'horseGrey' });
+      return cavalry({ tunic: 'teamCloth', sleeves: 'mail', head: 'great', weapon: 'lance', shield: 'kite' }, { ...HORSE, coat: 'horseGrey' });
     case UnitType.HeavyKnight:
       return cavalry({ tunic: 'steel', sleeves: 'steel', head: 'great', weapon: 'bigSword', shield: 'kite', sash: true }, { ...HORSE, coat: 'horseGrey', barding: true });
     case UnitType.Sheep:
@@ -488,7 +515,7 @@ function make(type: UnitType): UnitModel {
     case UnitType.TradeCart:
       return siege(
         (anim, f) => {
-          if (anim === 'walk') return tradeCart({ gait: (2 * Math.PI * f) / WALK_FRAMES, stride: 24 });
+          if (anim === 'walk') return tradeCart(horseWalk(f / WALK_FRAMES));
           if (anim === 'die') return wreck(tradeCart({}), f);
           return tradeCart({});
         },
@@ -498,6 +525,24 @@ function make(type: UnitType): UnitModel {
           { name: 'die', frames: 3, frameMs: 130 },
         ],
       );
+    case UnitType.ScoutBoat:
+      return {
+        ...LARGE,
+        // Deja espacio por debajo de la línea de flotación para el hundimiento.
+        originY: 36,
+        bigRing: true,
+        stride: 0.95,
+        anims: [
+          { name: 'idle', frames: 4, frameMs: 260 },
+          { name: 'walk', frames: WALK_FRAMES, frameMs: 100 },
+          { name: 'die', frames: 3, frameMs: 175 },
+        ],
+        pose: (anim, f) => {
+          if (anim === 'walk') return scoutBoat(f / WALK_FRAMES, true);
+          if (anim === 'die') return scoutBoat(0, false, f / 2);
+          return scoutBoat(f / 4, false);
+        },
+      };
     default:
       return infantry(villager);
   }

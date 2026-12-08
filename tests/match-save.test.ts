@@ -72,6 +72,17 @@ describe('guardar y cargar', () => {
     const snap = structuredClone(snapshotSim(createMatch(DEFAULT_MATCH).sim));
     expect(() => restoreSim({ ...snap, version: 999 })).toThrow();
   });
+
+  it('recupera los desplazamientos de dibujo al abrir una partida anterior', () => {
+    const snap = structuredClone(snapshotSim(createMatch(DEFAULT_MATCH).sim));
+    Reflect.deleteProperty(snap.root, 'walkDeltaX');
+    Reflect.deleteProperty(snap.root, 'walkDeltaY');
+    const sim = restoreSim(snap);
+    expect(sim.walkDeltaX).toHaveLength(sim.entities.capacity);
+    expect(sim.walkDeltaY).toHaveLength(sim.entities.capacity);
+    sim.step();
+    expect(sim.tick).toBe(1);
+  });
 });
 
 describe('opciones del juego', () => {

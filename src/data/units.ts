@@ -39,9 +39,10 @@ export const UnitType = {
   Gazi: 30,
   Besteiro: 31,
   Schiltron: 32,
+  ScoutBoat: 33,
 } as const;
 export type UnitType = (typeof UnitType)[keyof typeof UnitType];
-export const UNIT_TYPE_COUNT = 33;
+export const UNIT_TYPE_COUNT = 34;
 
 export interface UnitDef {
   /** Identificador estable en los datos. */
@@ -49,6 +50,8 @@ export interface UnitDef {
   /** Nombre visible. */
   readonly name: string;
   readonly description: string;
+  /** Oculta la unidad de las partidas nuevas y de la galería. */
+  readonly hidden?: boolean;
   /** Velocidad en casillas por segundo. */
   readonly speed: number;
   /** Radio de colisión en casillas. */
@@ -658,4 +661,24 @@ export const UNIT_DEFS: Readonly<Record<UnitType, UnitDef>> = {
     era: 2,
     faction: 6,
   },
+  [UnitType.ScoutBoat]: {
+    key: 'barca_reconocimiento',
+    name: 'Barca de reconocimiento',
+    description: 'Embarcación ligera para explorar lagos y costas.',
+    hidden: true,
+    speed: 1.24,
+    radius: 0.39,
+    hp: 65,
+    cost: cost({}),
+    trainTime: 0,
+    pop: 0,
+    classes: ['naval'],
+    armor: { melee: 0, pierce: 2 },
+    los: 7,
+    stance: Stance.NoAttack,
+  },
 };
+
+export function isNavalUnit(type: number): boolean {
+  return UNIT_DEFS[type as UnitType].classes.includes('naval');
+}

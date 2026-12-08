@@ -2,9 +2,11 @@ import { AiPlayer } from '../ai/ai-player';
 import { DIFFICULTY_DEFS, Difficulty, difficultyFromKey } from '../ai/difficulty';
 import { DEFAULT_SEED, SIM_TICK_RATE } from '../config';
 import { FACTION_COUNT, FACTION_DEFS, Faction } from '../data/factions';
+import { UNIT_DEFS, UnitType } from '../data/units';
 import { Rng, hashString } from '../engine/rng';
 import { EUROPE_SIZE, generateEuropeMap } from '../map/europe';
 import { generateMatchMap } from '../map/generator';
+import type { MatchLandscape } from '../map/landscapes';
 import { Simulation } from '../sim/simulation';
 import type { RivalInfo } from './client';
 import { type StartInfo, setupMatch } from './scenario';
@@ -21,9 +23,17 @@ export const MAP_SIZES = {
   large: { key: 'grande', name: 'Grande', tiles: 120, maxPlayers: 4 },
   /** Europa occidental: cada corona sale de su capital (src/map/europe.ts). */
   europe: { key: 'europa', name: 'Europa', tiles: EUROPE_SIZE, maxPlayers: 4 },
+  river: { key: 'riberas', name: 'Las Riberas', tiles: 112, maxPlayers: 4, landscape: 'river' },
+  lakes: { key: 'lagos', name: 'Cuenca de los Lagos', tiles: 112, maxPlayers: 4, landscape: 'lakes' },
+  bay: { key: 'bahia', name: 'Bahía de Levante', tiles: 120, maxPlayers: 4, landscape: 'bay' },
 } as const;
 export type MapSize = keyof typeof MAP_SIZES;
-export const MAP_SIZE_ORDER: readonly MapSize[] = ['small', 'medium', 'large', 'europe'];
+export const MAP_SIZE_ORDER: readonly MapSize[] = ['small', 'medium', 'large', 'europe', 'river', 'lakes', 'bay'];
+
+export function mapLandscape(size: MapSize): MatchLandscape | undefined {
+  const map = MAP_SIZES[size];
+  return 'landscape' in map ? map.landscape : undefined;
+}
 
 /** En el mapa de Europa cada corona tiene su sitio, así que no puede haber dos iguales. */
 export const isEurope = (c: Pick<MatchConfig, 'mapSize'>): boolean => c.mapSize === 'europe';
@@ -73,8 +83,7 @@ export function normalizeMatch(c: MatchConfig): MatchConfig {
   let rivals = c.rivals.slice(0, MAX_RIVALS);
   if (rivals.length === 0) rivals.push(DEFAULT_MATCH.rivals[0]);
   const players = rivals.length + 1;
-  const needed = minMapSize(players);
-  const mapSize = MAP_SIZE_ORDER.indexOf(c.mapSize) < MAP_SIZE_ORDER.indexOf(needed) ? needed : c.mapSize;
+  const mapSize = MAP_SIZES[c.mapSize]?.maxPlayers >= players ? c.mapSize : minMapSize(players);
   if (mapSize === 'europe') {
     const taken = new Set<FactionChoice>(c.faction === 'random' ? [] : [c.faction]);
     rivals = rivals.map((r) => {
@@ -143,9 +152,18 @@ export function createMatch(config: MatchConfig): Match {
   const players = c.rivals.length + 1;
   const tiles = MAP_SIZES[c.mapSize].tiles;
   const factions = resolveFactions(c);
-  const map = isEurope(c) ? generateEuropeMap({ seed: c.seed, factions }) : generateMatchMap({ width: tiles, height: tiles, seed: c.seed, players });
+  const landscape = mapLandscape(c.mapSize);
+  const map = isEurope(c) ? generateEuropeMap({ seed: c.seed, factions }) : generateMatchMap({ width: tiles, height: tiles, seed: c.seed, players, landscape });
   const sim = new Simulation({ map, seed: hashString(c.seed), tickRate: SIM_TICK_RATE });
   const starts = setupMatch(sim, factions);
+  if (!UNIT_DEFS[UnitType.ScoutBoat].hidden && (landscape === 'bay' || landscape === 'lakes')) {
+    const waterX = map.width * 0.5;
+    const waterY = map.height * (landscape === 'bay' ? 0.19 : 0.5);
+    map.starts.forEach(({ x, y }, i) => {
+      // Apunta hacia la masa de agua común, para no dejar una barca en un estanque aislado cerca de su reino.
+      sim.spawnGroup(UnitType.ScoutBoat, i + 1, Math.round((x + waterX) / 2), Math.round((y + waterY) / 2), 1);
+    });
+  }
   const ais: AiPlayer[] = [];
   if (!c.passive) {
     const lords: string[] = [];

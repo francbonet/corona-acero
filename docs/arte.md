@@ -66,22 +66,25 @@ Cada sprite usa **4 tonos reservados** (por ejemplo magentas puros, que no apare
 | Animación | Fotogramas | Velocidad |
 |---|---|---|
 | Reposo | 2 | Lenta (500 ms) |
-| Andar | 8 | Según lo que avanza (unos 100 ms a paso de aldeano) |
+| Desplazarse | 8 a pie, 24 al galope | Según lo que avanza (unos 100 ms a paso de aldeano) |
 | Atacar | 4–6 | Según la cadencia de la unidad |
 | Morir | 5 | 100 ms y se queda el cadáver |
 | Trabajar (aldeano: talar, minar, cosechar, construir) | 4 | 120 ms |
 | Cargar (aldeano con recurso a cuestas) | Andar con variante | 100 ms |
 
-- **Proporciones**: las personas miden unos 21–23 px (unas 5,4 cabezas): piernas de 9,4 px (muslo y espinilla, con rodilla que se dobla al andar), cadera, torso de 6,8 más ancho en los hombros que en la cintura, cuello y cabeza de 3,9. Brazo y antebrazo con codo y la mano aparte; pies que asoman. Cabezas, miembros y cuerpos son redondos (elipsoides y cilindros que se estrechan hacia muñecas y tobillos), y las piezas que se tapan se separan con una línea interior más oscura.
-- **Sombreado**: 7 niveles de luz por material (los 4 tonos de la rampa y sus intermedios), suavizados píxel a píxel; brillo en el metal (acero, malla, hierro, oro); y sombras propias, de una pieza sobre otra (el ala del sombrero sobre la cara, el brazo sobre el pecho), con un mapa de profundidad visto desde la luz.
-- **Detalle**: ojos, cejas, nariz y boca; hebilla dorada en el cinturón, pliegues en faldones, vestidos y capas, anillas en la malla y lamas en las placas.
-- **Aldeanos**: cuatro aspectos que se reparten entre los aldeanos de la partida: campesino (sombrero de paja, faldón y barba), campesina (pañuelo, vestido largo y delantal), mozo (sombrero de fieltro con pluma del color del jugador) y moza (cofia, moño y delantal de lana). Varían también la piel y el pelo.
-- **Herramienta del oficio**: al andar y en reposo, cada aldeano lleva la herramienta de su tarea. El hacha (leñador), el pico (minero) y la azada (granjero) van cruzados sobre el pecho, de cara a la cámara para que se lean. El constructor lleva el martillo en alto y quien recolecta, una cesta con bayas en el brazo. Si vuelve cargado, se ve la carga y no la herramienta.
+- **Proporciones**: las personas miden unos 22 px sin sombrero, unas 6,7 cabezas. El hombro y el talle marcan el corte de la ropa. Las manos y las botas se estrechan hacia las puntas y los personajes apoyan un pie ligeramente por delante del otro en reposo.
+- **Sombreado**: bloques de luz y sombra con un tono de transición en la parte iluminada. El acero, el hierro y el oro tienen reflejos puntuales. Los bordes iluminados son más claros y cada pieza puede proyectar sombra sobre las demás.
+- **Detalle**: los rostros se resumen en la sombra de la ceja y la nariz, el pelo y la barba. Los pliegues marcan los faldones, las capas y los delantales. El equipo militar se distingue por los pespuntes del gambesón, la trama de la malla y las juntas de la armadura.
+- **Aldeanos**: hay cuatro aspectos con ropas de lana parda, oliva y gris. El campesino lleva barba y faldón, la campesina pañuelo y delantal, el mozo lleva el pelo largo y la moza cofia y vestido. El color del jugador aparece en el cuello y los puños.
+- **Herramienta del oficio**. Al andar y en reposo, cada aldeano lleva la herramienta de su tarea. El hacha (leñador), el pico (minero) y la azada (granjero) van cruzados sobre el pecho, de cara a la cámara para que se lean. El constructor lleva el martillo en alto y quien recolecta, una cesta con bayas en el brazo.
+- **Transporte de recursos**. Los aldeanos sujetan con las dos manos un haz de troncos, una cesta de comida, una caja de piedras o un saco de mineral de oro. La carga acompaña el movimiento del torso y el aldeano se inclina más al llevar madera o piedra.
 - **Caballos**: cuerpo de barril con pecho y grupa, cuello largo con crin abultada, cabeza hacia abajo con orejas, patas con rodilla que se dobla al levantarse, las traseras en zigzag por el corvejón, cascos oscuros y cola que arranca hacia arriba y cae, y se balancea al andar. Llevan silla, manta del color del jugador y riendas; el del caballero pesado, gualdrapa entera. El batidor monta un rocín bayo y lleva chaperón pardo, capa y lanza corta, para no confundirse con su caballo.
 - **Sombra**: cada unidad lleva bajo los pies una elipse oscura translúcida, más grande la de la caballería y el asedio.
-- **Andar**: un ciclo de 8 fotogramas (dos pasos). La pierna que avanza dobla mucho la rodilla al pasar bajo el cuerpo, la de apoyo va casi recta, la cadera baja al apoyar, el cuerpo se inclina un poco y los brazos van al contrario que las piernas. El ciclo no va con el reloj sino con la distancia recorrida (unas 0,7 casillas por ciclo a pie, 0,75 a caballo y según el largo de las patas en los animales), así que los pies no patinan y quien va más deprisa da los pasos más rápido.
-- **Animales y caballería**: vistos justo de frente o de espaldas se quedarían en una columna, así que esas dos vistas se giran unos 30° para que se vea el costado. Los animales van a ×1,25–1,5 de su modelo para que se lean junto a las personas.
-- **Legibilidad**: cada línea de unidades necesita una silueta distinguible a x1. Los lanceros llevan un arma larga vertical, los arqueros un arco curvado, la caballería se ve más ancha, los caballeros llevan yelmo cerrado y los aldeanos van sin armadura y con herramienta.
+- **Desplazamiento.** A pie son 8 fotogramas para dos pasos, con brazos y piernas en oposición. La caballería galopa en 24 fotogramas. Apoya primero los posteriores y después los anteriores, uno por uno, y recoge las patas bajo el cuerpo en la fase de suspensión. El jinete se inclina hacia delante con las botas en los estribos y la mano en las riendas. El caballo del carro sigue al paso, con cuatro apoyos. El ciclo avanza con la distancia recorrida.
+- **Barca de reconocimiento.** Casco ligero de madera y vela de lino con una banda del jugador. La barca se balancea sobre la línea de flotación, con un remero en el banco de proa y un timonel a popa.
+- **Animales y caballería.** Al andar se orientan según el desplazamiento del paso en pantalla. Cuando están quietos, las vistas de frente y de espaldas se giran unos 30° para mostrar el costado. Los animales van a ×1,25–1,5 de su modelo para que se lean junto a las personas.
+- **Legibilidad**: cada línea de unidades necesita una silueta distinguible a x1. Los lanceros llevan un arma larga vertical, los arqueros un arco curvado y una aljaba, la caballería se ve más ancha y los caballeros llevan yelmo cerrado. El color del jugador se ve en paños teñidos, bandas, escudos, mantas y gualdrapas.
+- **Tiradores**: el arquero lleva capucha corta, arco oscuro y aljaba a la espalda. El arquero de arco largo lleva cofia, arco de madera clara y bolsa de flechas a la cadera. Ambos muestran la flecha en la cuerda al tensar. El arcabucero lleva celada abierta y bandolera, sujeta el arma con las dos manos y la recoge un poco al disparar.
 - Mejoras de una misma línea (por ejemplo, milicia → hombre de armas → espadachín): misma base, con más armadura y otro casco.
 
 ## 5. Edificios
@@ -164,9 +167,9 @@ Los iconos se muestran al mayor múltiplo que cabe en su hueco contando la densi
   - En pantallas estrechas la consola se abre: la selección pasa a una fila propia y la rejilla lleva su propio marco dorado.
 - Abajo a la derecha, el minimapa en un pozo oscuro con filete de oro.
 
-**Pantalla de título y menús** (`src/ui/title-art.ts`, `src/ui/menu.tsx`):
-- La ilustración del título se pinta con el arte del propio juego: una villa con castillo, catedral, mercado, casas, molino y campos junto a un lago, vecinos trabajando y un caballero, con bosque alrededor y las orillas oscurecidas con el mismo tramado que la niebla.
-- Se pinta a la medida de la ventana, a unos 2 píxeles de pantalla por píxel de arte (siempre un múltiplo entero). En pantallas anchas el cuadro del título va a la izquierda, sobre el bosque, y deja ver la villa; en las estrechas o verticales, va abajo y la villa queda arriba.
+**Pantalla de título y menús** (`src/ui/menu.tsx`, `assets/title-river-town.webp`):
+- Una ilustración en pixel art muestra una villa fortificada al atardecer, con un puente de piedra y faroles reflejados en el río.
+- La ilustración cubre toda la ventana. En pantallas anchas, el cuadro del título va a la izquierda, sobre la ladera. En pantallas verticales, el recorte se centra en el castillo y el cuadro va abajo.
 - Los menús (nueva partida, partidas guardadas, opciones, atajos y pausa) son paneles de pergamino con marco de madera, con botones de madera y el principal en oro. Fuera de la partida llevan detrás la ilustración del título, algo oscurecida; en partida, oscurecen el juego.
 
 **Pantallas estrechas.** No se corta nada desde 480 px, contando el peor caso: cifras de cuatro dígitos y población 200/200.

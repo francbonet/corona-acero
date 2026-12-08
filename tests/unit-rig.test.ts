@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { UNIT_TYPE_COUNT, UnitType } from '../src/data/units';
+import { RESOURCES } from '../src/data/resources';
+import { UNIT_DEFS, UNIT_TYPE_COUNT, UnitType } from '../src/data/units';
+import { HALF_W } from '../src/render/iso';
 import { TEAM_COLORS } from '../src/render/palette';
 import { Job, unitModel } from '../src/render/rig/catalog';
 import { rampsFor } from '../src/render/rig/materials';
-import { DIRECTIONS, box, ell, mirror, opaqueBounds, rasterize, shaped } from '../src/render/rig/raster';
-import { dirFromScreen, facingSign } from '../src/render/unit-art';
+import { DIRECTIONS, add, box, ell, mirror, opaqueBounds, rasterize, scale, shaped } from '../src/render/rig/raster';
+import { dirFromScreen, drawUnitFrame, facingSign, UNIT_DETAIL } from '../src/render/unit-art';
 
 const render = (type: UnitType, anim: Parameters<ReturnType<typeof unitModel>['pose']>[0], f: number, dir: (typeof DIRECTIONS)[number], player = 1) => {
   const m = unitModel(type);
@@ -91,6 +93,63 @@ describe('figuras de las unidades', () => {
 });
 
 describe('animales', () => {
+  const hoofContacts = (type: UnitType) => {
+    const m = unitModel(type);
+    const frames = m.anims.find((a) => a.name === 'walk')!.frames;
+    return Array.from({ length: frames }, (_, f) => {
+      const hooves = m.pose('walk', f).filter((p) => p.mat === 'hoof' && p.group?.startsWith('leg'));
+      expect(hooves).toHaveLength(4);
+      return hooves.filter((p) => Math.abs(p.center[1] + p.v[1] * p.half[1]) < 1e-6).map((p) => p.group);
+    });
+  };
+
+  it('la caballería galopa con cuatro apoyos sucesivos y una fase de suspensión', () => {
+    const contacts = hoofContacts(UnitType.Scout);
+    const landings = contacts.flatMap((grounded, f) =>
+      grounded.filter((leg) => !contacts[(f + contacts.length - 1) % contacts.length].includes(leg)),
+    );
+    expect(landings).toEqual(['leg3', 'leg2', 'leg1', 'leg0']);
+    const firstAirborne = contacts.findIndex((grounded) => grounded.length === 0);
+    expect(firstAirborne).toBeGreaterThan(0);
+    expect(contacts.slice(firstAirborne).every((grounded) => grounded.length === 0)).toBe(true);
+    expect(contacts.length - firstAirborne).toBeGreaterThan(1);
+  });
+
+  it('el casco plantado acompasa el avance y las patas conservan sus longitudes al extenderse', () => {
+    const m = unitModel(UnitType.Scout);
+    const frameCount = m.anims.find((a) => a.name === 'walk')!.frames;
+    const step = m.stride! * Math.SQRT2 * HALF_W / frameCount;
+    const poses = Array.from({ length: frameCount }, (_, f) => m.pose('walk', f));
+    for (const group of ['leg0', 'leg1', 'leg2', 'leg3']) {
+      const frames = poses.map((pose) => pose.filter((part) => part.group === group));
+      const reference = frames[0].map((part) => part.half[1]);
+      let plantedZ: number | undefined;
+      frames.forEach((parts, f) => {
+        expect(parts).toHaveLength(reference.length);
+        parts.forEach((part, i) => expect(part.half[1]).toBeCloseTo(reference[i], 6));
+        const hoof = parts.find((part) => part.mat === 'hoof')!;
+        const y = hoof.center[1] + hoof.v[1] * hoof.half[1];
+        if (Math.abs(y) > 1e-6) {
+          plantedZ = undefined;
+          return;
+        }
+        const z = f * step + hoof.center[2] + hoof.v[2] * hoof.half[1];
+        if (plantedZ !== undefined) expect(z).toBeCloseTo(plantedZ, 6);
+        plantedZ = z;
+      });
+    }
+  });
+
+  it('el caballo del carro sigue al paso, con cuatro apoyos por ciclo', () => {
+    const contacts = hoofContacts(UnitType.TradeCart);
+    const frames = contacts.length;
+    expect(contacts.every((grounded) => grounded.length >= 2)).toBe(true);
+    const landings = contacts.flatMap((grounded, f) =>
+      grounded.filter((leg) => !contacts[(f + frames - 1) % frames].includes(leg)),
+    );
+    expect(landings).toEqual(['leg2', 'leg0', 'leg3', 'leg1']);
+  });
+
   it('llevan la cabeza delante del cuerpo (no metida en él)', () => {
     const U = UnitType;
     for (const [type, headMat] of [
@@ -167,6 +226,34 @@ describe('aldeanos', () => {
     const militia = unitModel(UnitType.Militia);
     expect(militia.jobs ?? false).toBe(false);
   });
+
+  it('las dos manos acompañan cada carga en reposo y durante todo el paso', () => {
+    const m = unitModel(UnitType.Villager);
+    for (const resource of RESOURCES) {
+      for (const anim of ['idle', 'walk'] as const) {
+        const frames = m.anims.find((spec) => spec.name === anim)!.frames;
+        for (let f = 0; f < frames; f++) {
+          const pose = m.pose(anim, f, 0, Job.Wood, resource);
+          const load = pose.filter((part) => part.group === 'load');
+          expect(load.length).toBeGreaterThan(0);
+          for (const group of ['armL', 'armR']) {
+            const hand = pose.filter((part) => part.group === group).at(-1)!;
+            const touching = load.some((part) => {
+              const offset = add(hand.center, scale(part.center, -1));
+              const gap = [part.u, part.v, part.w].map((axis, i) => {
+                const along = offset[0] * axis[0] + offset[1] * axis[1] + offset[2] * axis[2];
+                return Math.max(0, Math.abs(along) - part.half[i]);
+              });
+              return Math.hypot(...gap) < hand.half[0];
+            });
+            expect(touching, `${resource} ${anim} ${f} ${group}`).toBe(true);
+          }
+        }
+      }
+      const chopping = drawUnitFrame(m, TEAM_COLORS[1], 'chop', 'SW', 0, 0, Job.Wood);
+      expect(drawUnitFrame(m, TEAM_COLORS[1], 'chop', 'SW', 0, 0, Job.Wood, 1, resource).rgba).toEqual(chopping.rgba);
+    }
+  });
 });
 
 describe('retratos', () => {
@@ -187,8 +274,23 @@ describe('retratos', () => {
 });
 
 describe('doble densidad', () => {
-  it('a densidad 2 la figura mide el doble y apoya los pies en el mismo punto', async () => {
-    const { drawUnitFrame, UNIT_DETAIL } = await import('../src/render/unit-art');
+  it('la caída completa deja margen en las direcciones dibujadas a doble densidad', () => {
+    for (const t of [UnitType.Villager, UnitType.Besteiro, UnitType.Halberdier, UnitType.Knight, UnitType.Gendarme, UnitType.ScoutBoat]) {
+      const m = unitModel(t);
+      const last = m.anims.find((a) => a.name === 'die')!.frames - 1;
+      for (const dir of DIRECTIONS) {
+        const r = drawUnitFrame(m, TEAM_COLORS[1], 'die', dir, last, 0, Job.None, UNIT_DETAIL);
+        const b = opaqueBounds(r)!;
+        const label = `${UNIT_DEFS[t].name} ${dir}`;
+        expect(b.x0, label).toBeGreaterThan(0);
+        expect(b.y0, label).toBeGreaterThan(0);
+        expect(b.x1, label).toBeLessThan(r.width - 1);
+        expect(b.y1, label).toBeLessThan(r.height - 1);
+      }
+    }
+  });
+
+  it('a densidad 2 la figura mide el doble y apoya los pies en el mismo punto', () => {
     expect(UNIT_DETAIL).toBe(2);
     for (const t of [UnitType.Villager, UnitType.Knight, UnitType.Sheep]) {
       const m = unitModel(t);

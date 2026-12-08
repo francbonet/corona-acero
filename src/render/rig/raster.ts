@@ -196,7 +196,7 @@ const FACES: readonly { face: Face; axis: 0 | 1 | 2; sign: 1 | -1 }[] = [
 ];
 
 /** Materiales que brillan (reflejo especular): el metal de armas, armaduras y cascos. */
-const METALS = new Set(['steel', 'iron', 'mail', 'gold']);
+const METALS = new Set(['steel', 'iron', 'gold']);
 /** Medio vector entre la luz y la cámara, para el brillo. */
 const HALF: Vec3 = normalize(add(LIGHT, CAMERA));
 /** Base del espacio de la luz (para las sombras propias): dos ejes perpendiculares a ella. */
@@ -210,9 +210,9 @@ const SHADOW_N = Math.ceil((2 * SHADOW_SPAN) / SHADOW_RES);
 /** Holgura para que una superficie no se sombree a sí misma. */
 const SHADOW_BIAS = 0.9;
 
-/** Nivel de luz (0–6) de una superficie según lo que mira hacia la luz. */
+/** Bloques de luz amplios, con un tono de transición en la parte iluminada. */
 function levelOf(light: number): number {
-  return light >= 0.68 ? 6 : light >= 0.44 ? 5 : light >= 0.2 ? 4 : light >= -0.04 ? 3 : light >= -0.28 ? 2 : light >= -0.52 ? 1 : 0;
+  return light >= 0.88 ? 6 : light >= 0.55 ? 5 : light >= 0.15 ? 4 : light >= -0.32 ? 2 : 0;
 }
 
 const mix = (a: [number, number, number], b: [number, number, number], t: number): [number, number, number] => [
@@ -473,7 +473,7 @@ export function rasterize(prims: readonly Prim[], dir: Direction, o: RasterOptio
   for (let k = 0; k < N; k++) {
     if (mats[k] < 0) continue;
     let level = Math.max(0, Math.min(6, levelOf(smooth[k]) + deltas[k] - (cleanShade[k] ? 2 : 0)));
-    if (!cleanShade[k] && shine[k] > 0.93) level = 7;
+    if (!cleanShade[k] && deltas[k] >= 0 && shine[k] > 0.977) level = 7;
     tones[k] = level;
   }
 
@@ -511,7 +511,7 @@ export function rasterize(prims: readonly Prim[], dir: Direction, o: RasterOptio
     rgba[k * 4 + 3] = 255;
   }
   if (o.outline !== false) {
-    // Contorno: los huecos junto a la figura toman el tono más oscuro de su vecino, oscurecido.
+    // Los bordes de arriba y a la izquierda recogen luz, el resto se integra en la sombra de la figura.
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const k = y * width + x;
@@ -522,10 +522,12 @@ export function rasterize(prims: readonly Prim[], dir: Direction, o: RasterOptio
         else if (y < height - 1 && mats[k + width] >= 0) nb = k + width;
         else if (y > 0 && mats[k - width] >= 0) nb = k - width;
         if (nb < 0) continue;
-        const [r, g, b] = rgb(o.ramps[matNames[mats[nb]]][0]);
-        rgba[k * 4] = r * 0.55;
-        rgba[k * 4 + 1] = g * 0.5;
-        rgba[k * 4 + 2] = b * 0.5;
+        const lit = (nb === k + 1 || nb === k + width) && tones[nb] >= 5;
+        const [r, g, b] = rgb(o.ramps[matNames[mats[nb]]][lit ? 1 : 0]);
+        const ink = lit ? 0.88 : 0.73;
+        rgba[k * 4] = r * ink;
+        rgba[k * 4 + 1] = g * ink;
+        rgba[k * 4 + 2] = b * ink;
         rgba[k * 4 + 3] = 255;
       }
     }

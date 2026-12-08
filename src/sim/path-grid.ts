@@ -1,5 +1,5 @@
 import type { GameMap } from '../map/game-map';
-import { TERRAIN_INFO, type Terrain } from '../map/terrain';
+import { TERRAIN_INFO, Terrain } from '../map/terrain';
 
 /** Valores de `blocked`: libre, bloqueada, o puerta (solo pasa su dueño). */
 export const FREE = 0;
@@ -25,6 +25,7 @@ export class PathGrid {
   constructor(
     readonly width: number,
     readonly height: number,
+    private readonly terrain?: Uint8Array,
   ) {
     const n = width * height;
     this.blocked = new Uint8Array(n);
@@ -37,7 +38,7 @@ export class PathGrid {
 
   /** Rejilla con el terreno del mapa (los árboles y yacimientos los ocupa la simulación como entidades). */
   static fromMap(map: GameMap): PathGrid {
-    const grid = new PathGrid(map.width, map.height);
+    const grid = new PathGrid(map.width, map.height, map.terrain);
     for (let i = 0; i < grid.blocked.length; i++) {
       const info = TERRAIN_INFO[map.terrain[i] as Terrain];
       grid.terrainBlocked[i] = info.walkable ? 0 : 1;
@@ -57,9 +58,13 @@ export class PathGrid {
   }
 
   /** Transitable para las unidades de `owner` (pasan por sus propias puertas). */
-  passableFor(x: number, y: number, owner: number): boolean {
+  passableFor(x: number, y: number, owner: number, naval = false): boolean {
     if (!this.inBounds(x, y)) return false;
     const i = y * this.width + x;
+    if (naval) {
+      const terrain = this.terrain?.[i];
+      return this.occupantBlocks[i] === 0 && (terrain === Terrain.Deep || terrain === Terrain.Shallow);
+    }
     const b = this.blocked[i];
     return b === FREE || (b === GATE && this.gateOwner[i] === owner);
   }

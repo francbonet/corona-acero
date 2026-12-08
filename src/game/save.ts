@@ -100,7 +100,12 @@ export function restoreSim(snap: SimSnapshot): Simulation {
     if (obj instanceof Entities) obj.fillMissing();
     else if (obj instanceof Players) obj.fitTechCount();
   });
-  return snap.root;
+  const sim = snap.root;
+  // Las partidas anteriores no guardaban el desplazamiento del último tick para el dibujado.
+  return Object.assign(sim, {
+    walkDeltaX: sim.walkDeltaX ?? new Int32Array(sim.entities.capacity),
+    walkDeltaY: sim.walkDeltaY ?? new Int32Array(sim.entities.capacity),
+  });
 }
 
 /** Copia independiente de una simulación (guardar y cargar en memoria; también para pruebas). */

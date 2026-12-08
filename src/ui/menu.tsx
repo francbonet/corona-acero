@@ -4,11 +4,11 @@ import '@fontsource/silkscreen/400.css';
 import './menu.css';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import titleArt from '../../assets/title-river-town.webp';
 import type { MatchConfig } from '../game/match';
 import type { SaveMeta } from '../game/save-store';
 import { GAME_SPEEDS, type GameSettings, VOICE_MODES } from '../game/settings';
 import { NewGameScreen } from './new-game';
-import { renderTitleArt } from './title-art';
 
 /**
  * Menús del juego (fuera de la partida y en pausa): pantalla de título, nueva partida, cargar y guardar,
@@ -106,46 +106,10 @@ function Panel(props: { title: string; children: preact.ComponentChildren; wide?
 
 // ── Pantallas ──
 
-/** Ilustraciones ya pintadas por tamaño (cambiar de pantalla en el menú no la vuelve a pintar). */
-const artCache = new Map<string, string>();
-
-/**
- * La ilustración del título a pantalla completa, pintada a la medida de la ventana a unos 2 píxeles de pantalla
- * por píxel de arte (siempre un múltiplo entero de los píxeles del monitor).
- */
 function TitleArt({ dim = false }: { dim?: boolean }) {
-  const [art, setArt] = useState<{ url: string; w: number; h: number; css: number } | null>(null);
-  useEffect(() => {
-    let timer = 0;
-    const paint = () => {
-      const dpr = window.devicePixelRatio || 1;
-      const k = Math.max(2, Math.round(Math.min((window.innerWidth * dpr) / 360, (window.innerHeight * dpr) / 210)));
-      const css = k / dpr;
-      const w = Math.ceil(window.innerWidth / css);
-      const h = Math.ceil(window.innerHeight / css);
-      const key = `${w}x${h}`;
-      let url = artCache.get(key);
-      if (!url) {
-        url = renderTitleArt(w, h).toDataURL();
-        artCache.set(key, url);
-      }
-      setArt((old) => (old?.url === url && old.css === css ? old : { url, w, h, css }));
-    };
-    paint();
-    const onResize = () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(paint, 200);
-    };
-    window.addEventListener('resize', onResize);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('resize', onResize);
-    };
-  }, []);
-  if (!art) return null;
   return (
     <>
-      <img class="menu-title-art" src={art.url} alt="" style={{ width: `${art.w * art.css}px`, height: `${art.h * art.css}px` }} />
+      <img class="menu-title-art" src={titleArt} alt="" draggable={false} />
       {dim && <div class="menu-art-dim" />}
     </>
   );

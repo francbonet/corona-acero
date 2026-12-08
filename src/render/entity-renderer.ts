@@ -1,11 +1,12 @@
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { BUILDING_DEFS, BuildingType } from '../data/buildings';
 import { NODE_DEFS, NodeType } from '../data/nodes';
+import { RESOURCES, Resource } from '../data/resources';
 import { UnitType } from '../data/units';
 import { FP_ONE, FP_SHIFT } from '../engine/fixed';
 import { hash2 } from '../engine/rng';
 import type { PickKind, PickTarget } from '../game/picking';
-import { Comp, MoveState, Task } from '../sim/entities';
+import { Comp, Task } from '../sim/entities';
 import type { Simulation } from '../sim/simulation';
 import { type BuildingArt, BuildStage } from './building-art';
 import { WallLink } from './arch/models';
@@ -372,6 +373,10 @@ export class EntityRenderer {
 
   private updateUnit(id: number, view: View, alpha: number, nowMs: number, selected: boolean, localPlayer: number): void {
     const e = this.sim.entities;
+    const dx = this.sim.walkDeltaX[id];
+    const dy = this.sim.walkDeltaY[id];
+    // El último paso de una orden también cuenta, aunque el camino ya se haya borrado al llegar.
+    const moving = dx !== 0 || dy !== 0;
     const fx = e.prevX[id] + (e.x[id] - e.prevX[id]) * alpha;
     const fy = e.prevY[id] + (e.y[id] - e.prevY[id]) * alpha;
     // Lo andado desde el último fotograma (en casillas) hace avanzar el ciclo de andar.
@@ -380,7 +385,7 @@ export class EntityRenderer {
       const ty = fy / FP_ONE;
       const lx = this.walkFrom[id * 2];
       const ly = this.walkFrom[id * 2 + 1];
-      if (!Number.isNaN(lx) && e.moveState[id] === MoveState.Moving) {
+      if (!Number.isNaN(lx) && moving) {
         const d = Math.hypot(tx - lx, ty - ly);
         // Un salto grande (aparecer, entrar en un edificio) no cuenta como paso.
         if (d < 1) this.walkPhase[id] = (this.walkPhase[id] + d / (this.art.units.model(e.unitType[id] as UnitType).stride ?? 0.7)) % 1;
@@ -393,37 +398,27 @@ export class EntityRenderer {
     this.renderX[id] = wx;
     this.renderY[id] = wy;
 
-    const dx = e.x[id] - e.prevX[id];
-    const dy = e.y[id] - e.prevY[id];
-    const working = e.working[id] === 1;
+    const working = !moving && e.working[id] === 1;
     const type = e.unitType[id] as UnitType;
     const owner = e.owner[id] < TEAM_COLORS.length ? e.owner[id] : 0;
-    // Solo anda quien tiene que ir a algún sitio: los empujones de la separación entre unidades no cuentan
-    // (si no, las que se rozan se pondrían a andar y a girar sin parar).
-    const moving = e.moveState[id] === MoveState.Moving && (dx !== 0 || dy !== 0);
-    // Hacia dónde mira: hacia su objetivo si trabaja o lucha; si no, hacia el siguiente punto de su camino.
+    // La marcha sigue el paso que se está interpolando. En reposo mira al objetivo de su tarea.
     const target = e.attackTarget[id] || e.taskTarget[id];
-    if (working && e.isAlive(target)) {
+    if (moving) {
+      view.dir = dirFromScreen((dx - dy) * HALF_W, (dx + dy) * HALF_H, view.dir);
+    } else if (working && e.isAlive(target)) {
       const tx = e.x[target] - e.x[id];
       const ty = e.y[target] - e.y[id];
-      if (tx !== 0 || ty !== 0) this.face(view, (tx - ty) * HALF_W, (tx + ty) * HALF_H);
-    } else if (moving) {
-      const path = e.path[id];
-      const wi = e.pathIndex[id];
-      if (path && wi * 2 + 1 < path.length) {
-        const hx = path[wi * 2] - e.x[id];
-        const hy = path[wi * 2 + 1] - e.y[id];
-        if (hx !== 0 || hy !== 0) this.face(view, (hx - hy) * HALF_W, (hx + hy) * HALF_H);
-      } else {
-        this.face(view, (dx - dy) * HALF_W, (dx + dy) * HALF_H);
-      }
+      view.dir = dirFromScreen((tx - ty) * HALF_W, (tx + ty) * HALF_H, view.dir);
     }
     this.lastDir[id] = DIR8.indexOf(view.dir);
 
     if (moving && this.particles && this.liveNow && this.onScreen(wx, wy)) this.dust(id, view, type, wx, wy, nowMs);
     const { anim, frame } = this.unitAnimation(id, type, working, moving, nowMs);
-    const shown = this.art.units.frame(type, owner, anim, view.dir, frame, id, this.jobOf(id));
     const model = this.art.units.model(type);
+    const load = (e.mask[id] & Comp.Worker) !== 0 && e.carryAmount[id] > 0 && !working
+      ? RESOURCES[e.carryKind[id]] ?? Resource.Food
+      : undefined;
+    const shown = this.art.units.frame(type, owner, anim, view.dir, frame, id, this.jobOf(id), load);
     view.body.texture = shown.texture;
     view.body.anchor.set(model.originX / model.cell, model.originY / model.cell);
     // Las texturas de las unidades van a doble densidad: el sprite, a la mitad.
@@ -435,14 +430,14 @@ export class EntityRenderer {
     view.root.position.set(wx, wy);
     view.root.zIndex = wy;
 
-    const carrying = (e.mask[id] & Comp.Worker) !== 0 && e.carryAmount[id] > 0 && !working;
-    if (carrying) {
+    // Las hojas dibujadas a mano conservan el indicador de carga; el modelo generado lleva la carga en las manos.
+    if (load !== undefined && !model.jobs) {
       if (!view.carry) {
         view.carry = new Sprite();
         view.carry.anchor.set(0.5, 1);
         view.root.addChild(view.carry);
       }
-      view.carry.texture = this.art.nodes.carry[e.carryKind[id]] ?? this.art.nodes.carry[0];
+      view.carry.texture = this.art.nodes.carry[load];
       // La carga a la espalda: detrás según hacia dónde mira (de espaldas, se ve encima).
       view.carry.position.set(-4 * facingSign(view.dir), facingSign(view.dir) === 0 ? -16 : -17);
       const front = view.dir === 'S' || view.dir === 'SW' || view.dir === 'SE';
@@ -462,21 +457,6 @@ export class EntityRenderer {
       view.ring.position.set(wx, wy);
       view.ring.tint = owner === localPlayer ? 0xffffff : TEAM_COLORS[owner][2];
     }
-  }
-
-  /**
-   * Gira la vista hacia un rumbo de pantalla con histéresis: solo cambia de dirección si el rumbo se aparta más
-   * de 30° de la que ya tiene (cada una cubre 45°), para que no titubee entre dos vecinas.
-   */
-  private face(view: View, sx: number, sy: number): void {
-    const angle = Math.atan2(sy, sx);
-    const current = (['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'] as const).indexOf(view.dir as 'E');
-    if (current >= 0) {
-      let diff = Math.abs(angle - (current * Math.PI) / 4);
-      if (diff > Math.PI) diff = 2 * Math.PI - diff;
-      if (diff <= Math.PI / 6) return;
-    }
-    view.dir = dirFromScreen(sx, sy);
   }
 
   /** Herramienta que lleva un aldeano al andar y en reposo según su tarea (ninguna si va cargado). */

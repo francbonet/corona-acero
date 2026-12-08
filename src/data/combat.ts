@@ -5,6 +5,7 @@ export type UnitClass =
   | 'spear'
   | 'archer'
   | 'cavalry'
+  | 'naval'
   | 'animal'
   | 'herdable'
   | 'building'

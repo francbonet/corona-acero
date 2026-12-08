@@ -1,3 +1,4 @@
+import { isNavalUnit } from '../../data/units';
 import { fixedToTile, tileCenterFixed } from '../../engine/fixed';
 import { MoveState } from '../entities';
 import { Pathfinder, smoothPath } from '../pathfinding';
@@ -57,11 +58,12 @@ export class PathingSystem {
       const gx = fixedToTile(e.goalX[id]);
       const gy = fixedToTile(e.goalY[id]);
       const owner = e.owner[id];
-      const result = this.finder.find(sx, sy, gx, gy, grid.width * grid.height, owner);
+      const naval = isNavalUnit(e.unitType[id]);
+      const result = this.finder.find(sx, sy, gx, gy, grid.width * grid.height, owner, naval);
       used += result.expanded;
       solved++;
 
-      const tiles = smoothPath(grid, sx, sy, result.tiles, owner);
+      const tiles = smoothPath(grid, sx, sy, result.tiles, owner, naval);
       const waypoints = new Int32Array((tiles.length + (result.reached ? 1 : 0)) * 2);
       let k = 0;
       // Si se llega, el último punto intermedio es el destino exacto en vez del centro de su casilla.

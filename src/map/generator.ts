@@ -1,6 +1,7 @@
 import { UnitType } from '../data/units';
 import { Rng, hashString } from '../engine/rng';
 import { GameMap } from './game-map';
+import { type MatchLandscape, landscapeStarts, landscapeWater } from './landscapes';
 import { Deposit, TERRAIN_INFO, Terrain, TreeKind } from './terrain';
 
 export interface MapGenOptions {
@@ -269,6 +270,7 @@ export interface MatchMapOptions {
   seed: string | number;
   /** Número de jugadores (2–4). */
   players: number;
+  landscape?: MatchLandscape;
 }
 
 /**
@@ -277,7 +279,7 @@ export interface MatchMapOptions {
  * yacimientos extra a mitad de camino, animales cerca de cada base y lobos en zonas alejadas.
  */
 export function generateMatchMap(options: MatchMapOptions): GameMap {
-  const { width: w, height: h } = options;
+  const { width: w, height: h, landscape } = options;
   const n = Math.max(2, Math.min(4, options.players | 0));
   const seed = typeof options.seed === 'string' ? hashString(options.seed) : options.seed >>> 0;
   const rng = new Rng(seed);
@@ -304,11 +306,12 @@ export function generateMatchMap(options: MatchMapOptions): GameMap {
   const step = n === 3 ? 3 : 8 / n;
   const dirs: number[] = [];
   const starts: { x: number; y: number }[] = [];
+  const presetStarts = landscape && landscapeStarts(landscape, n, w, h, k0);
   for (let i = 0; i < n; i++) {
     const dir = (k0 + Math.round(i * step)) % 8;
     const [dx, dy] = DIRECTIONS[dir];
     dirs.push(dir);
-    starts.push({ x: Math.round(cx + dx * ring), y: Math.round(cy + dy * ring) });
+    starts.push(presetStarts ? presetStarts[i] : { x: Math.round(cx + dx * ring), y: Math.round(cy + dy * ring) });
   }
 
   const map = new GameMap(w, h);
@@ -322,6 +325,10 @@ export function generateMatchMap(options: MatchMapOptions): GameMap {
       const e = (elevation[i] ?? 0) + 0.2 * Math.max(0, 1 - nearest / boostRadius);
       let terrain: Terrain;
       if (nearest <= START_CLEAR_RADIUS) terrain = Terrain.Grass;
+      else if (landscape) {
+        terrain = landscapeWater(landscape, (x + 0.5) / w, (y + 0.5) / h, elevation[i], k0 * Math.PI / 4)
+          ?? (soil[i] > 0.64 ? Terrain.Dirt : Terrain.Grass);
+      }
       else if (e < 0.33) terrain = Terrain.Deep;
       else if (e < 0.39) terrain = Terrain.Shallow;
       else if (e < 0.43) terrain = Terrain.Sand;
@@ -355,7 +362,7 @@ export function generateMatchMap(options: MatchMapOptions): GameMap {
     }
   });
 
-  connectLand(map, starts);
+  connectLand(map, starts, landscape ? Infinity : undefined);
   map.starts.push(...starts);
   // Mismo plan de recursos para cada jugador, girado según su dirección.
   const plan: [Deposit, number, number, number][] = [
@@ -368,8 +375,11 @@ export function generateMatchMap(options: MatchMapOptions): GameMap {
   ];
   starts.forEach((s, p) => {
     for (const [kind, rel, dist, size] of plan) {
-      const [dx, dy] = DIRECTIONS[(dirs[p] + rel) % 8];
-      placeCluster(map, rng, kind, Math.round(s.x + dx * dist), Math.round(s.y + dy * dist), size, s.x, s.y, START_CLEAR_RADIUS + 1);
+      for (let offset = 0; offset < DIRECTIONS.length; offset++) {
+        const [dx, dy] = DIRECTIONS[(dirs[p] + rel + offset) % 8];
+        const placed = placeCluster(map, rng, kind, Math.round(s.x + dx * dist), Math.round(s.y + dy * dist), size, s.x, s.y, START_CLEAR_RADIUS + 1);
+        if (placed || !landscape) break;
+      }
     }
     for (const [type, rel, dist] of [
       [UnitType.Deer, 1, 13],

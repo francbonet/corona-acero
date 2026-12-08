@@ -52,9 +52,9 @@ export class Pathfinder {
   }
 
   /** `owner` ≥ 0: las unidades de ese jugador pasan por sus puertas. */
-  find(sx: number, sy: number, gx: number, gy: number, maxNodes = this.grid.width * this.grid.height, owner = -1): PathResult {
+  find(sx: number, sy: number, gx: number, gy: number, maxNodes = this.grid.width * this.grid.height, owner = -1, naval = false): PathResult {
     const grid = this.grid;
-    const ok = (x: number, y: number) => (owner >= 0 ? grid.passableFor(x, y, owner) : grid.passable(x, y));
+    const ok = (x: number, y: number) => naval || owner >= 0 ? grid.passableFor(x, y, owner, naval) : grid.passable(x, y);
     const w = grid.width;
     if (!grid.inBounds(sx, sy) || !grid.inBounds(gx, gy)) return { tiles: [], reached: false, expanded: 0 };
     const start = sy * w + sx;
@@ -197,8 +197,8 @@ export class Pathfinder {
  * ¿Se puede ir en línea recta del centro de una casilla al de otra sin pisar casillas bloqueadas?
  * Recorre todas las casillas que toca la línea; si pasa justo por una esquina, exige libres las dos casillas laterales.
  */
-export function lineOfSight(grid: PathGrid, x0: number, y0: number, x1: number, y1: number, owner = -1): boolean {
-  const ok = (x: number, y: number) => (owner >= 0 ? grid.passableFor(x, y, owner) : grid.passable(x, y));
+export function lineOfSight(grid: PathGrid, x0: number, y0: number, x1: number, y1: number, owner = -1, naval = false): boolean {
+  const ok = (x: number, y: number) => naval || owner >= 0 ? grid.passableFor(x, y, owner, naval) : grid.passable(x, y);
   let dx = Math.abs(x1 - x0);
   let dy = Math.abs(y1 - y0);
   const sx = x1 > x0 ? 1 : -1;
@@ -229,7 +229,7 @@ export function lineOfSight(grid: PathGrid, x0: number, y0: number, x1: number, 
 }
 
 /** Quita los puntos intermedios innecesarios: desde cada punto salta al más lejano visible en línea recta. */
-export function smoothPath(grid: PathGrid, startX: number, startY: number, tiles: readonly number[], owner = -1): number[] {
+export function smoothPath(grid: PathGrid, startX: number, startY: number, tiles: readonly number[], owner = -1, naval = false): number[] {
   const w = grid.width;
   const out: number[] = [];
   let ax = startX;
@@ -237,7 +237,7 @@ export function smoothPath(grid: PathGrid, startX: number, startY: number, tiles
   let i = 0;
   while (i < tiles.length) {
     let j = tiles.length - 1;
-    while (j > i && !lineOfSight(grid, ax, ay, tiles[j] % w, Math.floor(tiles[j] / w), owner)) j--;
+    while (j > i && !lineOfSight(grid, ax, ay, tiles[j] % w, Math.floor(tiles[j] / w), owner, naval)) j--;
     out.push(tiles[j]);
     ax = tiles[j] % w;
     ay = Math.floor(tiles[j] / w);

@@ -3,8 +3,9 @@ import { DIFFICULTY_DEFS, Difficulty } from '../ai/difficulty';
 import { type Architecture, FACTION_DEFS, Faction } from '../data/factions';
 import { TECH_DEFS } from '../data/techs';
 import { UNIT_DEFS } from '../data/units';
-import { DEFAULT_MATCH, type FactionChoice, MAP_SIZES, MAP_SIZE_ORDER, MAX_RIVALS, type MatchConfig, isEurope, minMapSize, normalizeMatch } from '../game/match';
+import { DEFAULT_MATCH, type FactionChoice, MAP_SIZES, MAP_SIZE_ORDER, MAX_RIVALS, type MatchConfig, isEurope, mapLandscape, normalizeMatch } from '../game/match';
 import { EUROPE_CAPITALS, projectLonLat } from '../map/europe';
+import type { MatchLandscape } from '../map/landscapes';
 import { TEAM_COLORS } from '../render/palette';
 import { mapThumbUrl, shieldUrl } from './heraldry-icons';
 import type { MenuDeps, MenuScreen } from './menu';
@@ -29,6 +30,11 @@ const ARCHITECTURE_NAMES: Readonly<Record<Architecture, string>> = {
 };
 
 const nameOf = (f: FactionChoice) => (f === 'random' ? 'Al azar' : FACTION_DEFS[f].name);
+const MAP_DESCRIPTIONS: Record<MatchLandscape, string> = {
+  river: 'Dos vados unen las orillas del río.',
+  lakes: 'Los reinos se reparten alrededor de un lago central.',
+  bay: 'Los reinos rodean una ensenada abierta al mar.',
+};
 
 /** Semilla nueva al azar, legible (dos palabras y un número). */
 export function randomSeed(): string {
@@ -85,10 +91,10 @@ function FactionCard({ f, europe }: { f: FactionChoice; europe: boolean }) {
 }
 
 /** Miniatura del mapa; en el de Europa, un punto del color de cada jugador en la capital de su corona. */
-function MapThumb({ kind, markers }: { kind: 'europe' | number; markers?: readonly { f: Faction; color: string }[] }) {
+function MapThumb({ kind, landscape, markers }: { kind: 'europe' | number; landscape?: MatchLandscape; markers?: readonly { f: Faction; color: string }[] }) {
   return (
     <span class="ng-thumb">
-      <img src={mapThumbUrl(kind)} alt="" />
+      <img src={mapThumbUrl(kind, landscape)} alt="" />
       {markers?.map(({ f, color }) => {
         const [e, n] = projectLonLat(...EUROPE_CAPITALS[f].at);
         return <i key={f} class="ng-pin" style={{ left: `${((e + 1) / 2) * 100}%`, top: `${((1 - n) / 2) * 100}%`, background: color }} title={EUROPE_CAPITALS[f].name} />;
@@ -100,8 +106,8 @@ function MapThumb({ kind, markers }: { kind: 'europe' | number; markers?: readon
 export function NewGameScreen({ go, deps }: { go: (s: MenuScreen) => void; deps: MenuDeps }) {
   const [c, setC] = useState<MatchConfig>(() => ({ ...DEFAULT_MATCH, seed: randomSeed() }));
   const players = c.rivals.length + 1;
-  const needed = minMapSize(players);
   const europe = isEurope(c);
+  const landscape = mapLandscape(c.mapSize);
   const update = (patch: Partial<MatchConfig>) => setC((old) => normalizeMatch({ ...old, ...patch }));
   const setRival = (i: number, patch: Partial<MatchConfig['rivals'][number]>) => update({ rivals: c.rivals.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   /** Coronas que ya tiene otro jugador (en Europa no se pueden repetir). */
@@ -206,7 +212,7 @@ export function NewGameScreen({ go, deps }: { go: (s: MenuScreen) => void; deps:
             <div class="ng-maps" role="radiogroup" aria-label="Mapa">
               {MAP_SIZE_ORDER.map((s) => {
                 const def = MAP_SIZES[s];
-                const small = MAP_SIZE_ORDER.indexOf(s) < MAP_SIZE_ORDER.indexOf(needed);
+                const small = def.maxPlayers < players;
                 return (
                   <button
                     type="button"
@@ -218,7 +224,7 @@ export function NewGameScreen({ go, deps }: { go: (s: MenuScreen) => void; deps:
                     title={small ? `No caben ${players} jugadores` : undefined}
                     onClick={() => update({ mapSize: s })}
                   >
-                    <MapThumb kind={s === 'europe' ? 'europe' : def.tiles} markers={s === 'europe' ? markers : undefined} />
+                    <MapThumb kind={s === 'europe' ? 'europe' : def.tiles} landscape={mapLandscape(s)} markers={s === 'europe' ? markers : undefined} />
                     <span class="ng-map-name">{def.name}</span>
                     <small>
                       <span class="ng-num">
@@ -230,6 +236,7 @@ export function NewGameScreen({ go, deps }: { go: (s: MenuScreen) => void; deps:
                 );
               })}
             </div>
+            {landscape && <p class="menu-note">{MAP_DESCRIPTIONS[landscape]}</p>}
             <label class="menu-seed">
               <span>Semilla</span>
               <input type="text" value={c.seed} maxLength={40} spellcheck={false} onInput={(e) => setC({ ...c, seed: (e.target as HTMLInputElement).value })} />

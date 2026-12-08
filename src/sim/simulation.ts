@@ -1,7 +1,7 @@
 import type { BuildingType } from '../data/buildings';
 import { NodeType } from '../data/nodes';
 import { STARTING_STOCK } from '../data/resources';
-import { UNIT_DEFS, type UnitType } from '../data/units';
+import { UNIT_DEFS, isNavalUnit, type UnitType } from '../data/units';
 import { tileCenterFixed } from '../engine/fixed';
 import { Fnv32 } from '../engine/hash';
 import { Rng } from '../engine/rng';
@@ -67,6 +67,9 @@ export class Simulation {
   /** Buffers de trabajo para los sistemas (no forman parte del estado). */
   readonly scratchA: Int32Array;
   readonly scratchB: Int32Array;
+  /** Desplazamiento voluntario del último tick, antes de separar unidades. Solo se usa al dibujar. */
+  readonly walkDeltaX: Int32Array;
+  readonly walkDeltaY: Int32Array;
   readonly stats: StatsCache;
   readonly projectiles: Projectile[] = [];
   /** Jugadores automáticos. */
@@ -96,6 +99,8 @@ export class Simulation {
     this.spatial = new SpatialHash(this.grid.width, this.grid.height, this.entities.capacity);
     this.scratchA = new Int32Array(this.entities.capacity);
     this.scratchB = new Int32Array(this.entities.capacity);
+    this.walkDeltaX = new Int32Array(this.entities.capacity);
+    this.walkDeltaY = new Int32Array(this.entities.capacity);
     this.pathing = new PathingSystem(this);
     this.stats = new StatsCache(this);
     this.visibility = new Visibility(this.grid.width, this.grid.height);
@@ -186,7 +191,7 @@ export class Simulation {
 
   /** Crea `count` unidades repartidas por las casillas libres más cercanas a (tx, ty). Devuelve sus ids. */
   spawnGroup(type: UnitType, owner: number, tx: number, ty: number, count: number): number[] {
-    return nearestPassableTiles(this.grid, tx, ty, count).map((i) =>
+    return nearestPassableTiles(this.grid, tx, ty, count, undefined, isNavalUnit(type)).map((i) =>
       spawnUnit(this, type, owner, tileCenterFixed(i % this.grid.width), tileCenterFixed(Math.floor(i / this.grid.width))),
     );
   }

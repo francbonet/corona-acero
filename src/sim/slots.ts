@@ -5,7 +5,7 @@ import type { PathGrid } from './path-grid';
  * (y por índice para desempatar). Sirve para repartir un grupo alrededor del punto de destino
  * y para encontrar dónde colocar unidades nuevas.
  */
-export function nearestPassableTiles(grid: PathGrid, tx: number, ty: number, count: number, maxRadius = 32): number[] {
+export function nearestPassableTiles(grid: PathGrid, tx: number, ty: number, count: number, maxRadius = 32, naval = false): number[] {
   if (count <= 0) return [];
   let radius = Math.ceil(Math.sqrt(count)) + 1;
   for (;;) {
@@ -14,7 +14,7 @@ export function nearestPassableTiles(grid: PathGrid, tx: number, ty: number, cou
     for (let y = ty - radius; y <= ty + radius; y++) {
       for (let x = tx - radius; x <= tx + radius; x++) {
         const d2 = (x - tx) * (x - tx) + (y - ty) * (y - ty);
-        if (d2 > r2 || !grid.passable(x, y)) continue;
+        if (d2 > r2 || !(naval ? grid.passableFor(x, y, -1, true) : grid.passable(x, y))) continue;
         found.push({ index: y * grid.width + x, d2 });
       }
     }

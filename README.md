@@ -23,7 +23,7 @@ npm run dev
 
 Abre http://localhost:5173. Sale la pantalla de título. Desde ella:
 - **Tutorial**: una partida guiada paso a paso para aprender lo esencial.
-- **Nueva partida**: eliges tu reino, de 1 a 3 rivales (todos contra todos, cada uno con su reino y su dificultad), el tamaño del mapa y la semilla.
+- **Nueva partida.** Elige tu reino, de 1 a 3 rivales, el mapa y la semilla. Las Riberas tiene dos vados, Cuenca de los Lagos tiene un lago central y Bahía de Levante se abre al mar.
 - **Continuar** carga la última partida guardada y **Cargar partida** las muestra todas.
 - **Opciones**: volumen, cámara, velocidad de la partida y autoguardado.
 
@@ -36,7 +36,7 @@ Con parámetros en la URL la partida empieza directamente, sin pasar por el men�
 - `?faccion=castilla|inglaterra|aragon|francia|nazari|portugal|escocia|aleatoria` para tu reino (por defecto, Castilla).
 - `?rivales=1|2|3` para el número de rivales (el primero lleva la otra facción; los demás, una al azar).
 - `?dificultad=facil|media|dificil` para la dificultad de la IA (por defecto, media).
-- `?mapa=pequeno|mediano|grande|europa` para el mapa (si no caben todos, se agranda). En `europa` cada corona sale de su capital.
+- `?mapa=pequeno|mediano|grande|europa|riberas|lagos|bahia` para elegir el mapa. En `europa` cada corona sale de su capital.
 - `?ia=no` para rivales quietos, útil para probar cosas.
 
 Se pueden combinar, por ejemplo `?faccion=inglaterra&rivales=2&dificultad=dificil`.

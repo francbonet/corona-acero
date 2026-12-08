@@ -1,3 +1,4 @@
+import { isNavalUnit } from '../../data/units';
 import { FP_ONE, FP_SHIFT, fixedLength, idiv } from '../../engine/fixed';
 import { Comp, type Entities, MoveState } from '../entities';
 import type { Simulation } from '../simulation';
@@ -32,6 +33,8 @@ export function stopUnit(e: Entities, id: number): void {
 export function moveUnits(sim: Simulation): void {
   const e = sim.entities;
   const grid = sim.grid;
+  sim.walkDeltaX.fill(0, 0, e.highWater);
+  sim.walkDeltaY.fill(0, 0, e.highWater);
   for (let id = 1; id < e.highWater; id++) {
     if ((e.mask[id] & MOVER) !== MOVER || e.moveState[id] !== MoveState.Moving) continue;
     const path = e.path[id];
@@ -48,6 +51,7 @@ export function moveUnits(sim: Simulation): void {
       continue;
     }
     const owner = e.owner[id];
+    const naval = isNavalUnit(e.unitType[id]);
     let x = e.x[id];
     let y = e.y[id];
     let wi = e.pathIndex[id];
@@ -67,7 +71,8 @@ export function moveUnits(sim: Simulation): void {
       const nx = reach ? x + dx : x + idiv(dx * remaining, dist);
       const ny = reach ? y + dy : y + idiv(dy * remaining, dist);
       // Si ya está en una casilla bloqueada (caso raro), se le deja salir hacia donde sea.
-      const free = !grid.passableFor(x >> FP_SHIFT, y >> FP_SHIFT, owner) || grid.passableFor(nx >> FP_SHIFT, ny >> FP_SHIFT, owner);
+      const free = !grid.passableFor(x >> FP_SHIFT, y >> FP_SHIFT, owner, naval)
+        || grid.passableFor(nx >> FP_SHIFT, ny >> FP_SHIFT, owner, naval);
       if (free) {
         x = nx;
         y = ny;
@@ -78,11 +83,13 @@ export function moveUnits(sim: Simulation): void {
           remaining = 0;
         }
       } else {
-        if (grid.passableFor(nx >> FP_SHIFT, y >> FP_SHIFT, owner)) x = nx;
-        else if (grid.passableFor(x >> FP_SHIFT, ny >> FP_SHIFT, owner)) y = ny;
+        if (grid.passableFor(nx >> FP_SHIFT, y >> FP_SHIFT, owner, naval)) x = nx;
+        else if (grid.passableFor(x >> FP_SHIFT, ny >> FP_SHIFT, owner, naval)) y = ny;
         remaining = 0;
       }
     }
+    sim.walkDeltaX[id] = x - e.x[id];
+    sim.walkDeltaY[id] = y - e.y[id];
     e.x[id] = x;
     e.y[id] = y;
     e.pathIndex[id] = wi;
@@ -116,6 +123,7 @@ export function separateUnits(sim: Simulation): void {
     const cx = xi >> FP_SHIFT;
     const cy = yi >> FP_SHIFT;
     const movingI = e.moveState[i] === MoveState.Moving;
+    const navalI = isNavalUnit(e.unitType[i]);
     for (let oy = -1; oy <= 1; oy++) {
       for (let ox = -1; ox <= 1; ox++) {
         for (let j = hash.first(cx + ox, cy + oy); j !== -1; j = hash.next(j)) {
@@ -125,6 +133,7 @@ export function separateUnits(sim: Simulation): void {
           const minDist = ri + e.radius[j];
           const d2 = dx * dx + dy * dy;
           if (d2 >= minDist * minDist) continue;
+          if (navalI !== isNavalUnit(e.unitType[j])) continue;
           let d = fixedLength(dx, dy);
           if (d === 0) {
             // Misma posición exacta: dirección determinista según los ids.
@@ -170,13 +179,14 @@ export function separateUnits(sim: Simulation): void {
     const px = Math.max(-MAX_PUSH, Math.min(MAX_PUSH, pushX[id]));
     const py = Math.max(-MAX_PUSH, Math.min(MAX_PUSH, pushY[id]));
     const owner = e.owner[id];
+    const naval = isNavalUnit(e.unitType[id]);
     if (px !== 0) {
       const nx = Math.max(0, Math.min(maxX, e.x[id] + px));
-      if (grid.passableFor(nx >> FP_SHIFT, e.y[id] >> FP_SHIFT, owner)) e.x[id] = nx;
+      if (grid.passableFor(nx >> FP_SHIFT, e.y[id] >> FP_SHIFT, owner, naval)) e.x[id] = nx;
     }
     if (py !== 0) {
       const ny = Math.max(0, Math.min(maxY, e.y[id] + py));
-      if (grid.passableFor(e.x[id] >> FP_SHIFT, ny >> FP_SHIFT, owner)) e.y[id] = ny;
+      if (grid.passableFor(e.x[id] >> FP_SHIFT, ny >> FP_SHIFT, owner, naval)) e.y[id] = ny;
     }
   }
 }

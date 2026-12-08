@@ -1,7 +1,7 @@
 import { type Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { FP_ONE, FP_SHIFT, fixedLength } from '../engine/fixed';
 import type { Projectile, SimEvent } from '../sim/combat';
-import { UNIT_DEFS, type UnitType } from '../data/units';
+import { UNIT_DEFS, isNavalUnit, type UnitType } from '../data/units';
 import type { BuildingType } from '../data/buildings';
 import { BuildStage } from './building-art';
 import type { Particles } from './particles';
@@ -94,7 +94,8 @@ export class EffectsRenderer {
         const frames = this.art.units.frames(type, Math.min(ev.owner, TEAM_COLORS.length - 1), 'die', this.dirOf(ev.id), ev.id);
         if (frames.length === 0) continue;
         const spec = model.anims.find((a) => a.name === 'die');
-        const s = this.add(frames[0].texture, Math.round(p.x), Math.round(p.y), this.decals, CORPSE_MS, CORPSE_MS * 0.6, model.originX / model.cell, model.originY / model.cell, frames.map((f) => f.texture), spec?.frameMs ?? 100);
+        const life = isNavalUnit(type) ? 1600 : CORPSE_MS;
+        const s = this.add(frames[0].texture, Math.round(p.x), Math.round(p.y), this.decals, life, life * 0.6, model.originX / model.cell, model.originY / model.cell, frames.map((f) => f.texture), spec?.frameMs ?? 100);
         // Texturas de unidad a doble densidad: el sprite, a la mitad.
         const k = 1 / this.art.units.detail;
         s.scale.set((frames[0].flip ? -1 : 1) * k, k);

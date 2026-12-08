@@ -18,14 +18,14 @@ import { DIR8, type Dir8, UNIT_DETAIL, drawUnitFrame, drawnDir, unitCard } from 
 import { applySkin } from '../ui/skin';
 
 /**
- * Galería de unidades: todas las figuras del juego con sus animaciones, en las 8 direcciones y con el color
+ * Galería de unidades: las figuras disponibles con sus animaciones, en las 8 direcciones y con el color
  * de cada jugador, sobre el mismo suelo de la partida. Sirve para repasar el arte (docs/arte.md §4) y como
  * ficha de cada unidad. Se abre en /galeria.html.
  */
 
 applySkin(document.documentElement);
 
-const CATEGORIES = ['Todas', 'Aldeanos', 'Infantería', 'A distancia', 'Caballería', 'Asedio', 'Apoyo', 'Fauna'] as const;
+const CATEGORIES = ['Todas', 'Aldeanos', 'Infantería', 'A distancia', 'Caballería', 'Asedio', 'Apoyo', 'Naval', 'Fauna'] as const;
 type Category = (typeof CATEGORIES)[number];
 
 function categoryOf(type: UnitType): Exclude<Category, 'Todas'> {
@@ -36,6 +36,7 @@ function categoryOf(type: UnitType): Exclude<Category, 'Todas'> {
   if (c.includes('cavalry')) return 'Caballería';
   if (c.includes('archer')) return 'A distancia';
   if (c.includes('infantry')) return 'Infantería';
+  if (c.includes('naval')) return 'Naval';
   return 'Apoyo';
 }
 
@@ -59,9 +60,10 @@ const BACKGROUNDS = ['Hierba', 'Tierra', 'Oscuro', 'Pergamino'] as const;
 type Background = (typeof BACKGROUNDS)[number];
 
 /** Orden de la galería: por categoría, por era y por el orden de los datos. */
-const UNITS: readonly UnitType[] = Array.from({ length: UNIT_TYPE_COUNT }, (_, i) => i as UnitType).sort(
-  (a, b) => CATEGORIES.indexOf(categoryOf(a)) - CATEGORIES.indexOf(categoryOf(b)) || (UNIT_DEFS[a].era ?? 0) - (UNIT_DEFS[b].era ?? 0) || a - b,
-);
+const UNITS: readonly UnitType[] = Array.from({ length: UNIT_TYPE_COUNT }, (_, i) => i as UnitType)
+  .filter((type) => !UNIT_DEFS[type].hidden)
+  .sort((a, b) => CATEGORIES.indexOf(categoryOf(a)) - CATEGORIES.indexOf(categoryOf(b)) || (UNIT_DEFS[a].era ?? 0) - (UNIT_DEFS[b].era ?? 0) || a - b);
+const VISIBLE_CATEGORIES = CATEGORIES.filter((category) => category === 'Todas' || UNITS.some((type) => categoryOf(type) === category));
 
 /** Dónde se entrena cada unidad. */
 const TRAINED_AT = new Map<UnitType, string>();
@@ -408,7 +410,7 @@ function App() {
       <header class="top">
         <div class="title">
           <h1>Galería de unidades</h1>
-          <p>Corona y Acero · {UNIT_TYPE_COUNT} figuras con todas sus animaciones y direcciones</p>
+          <p>Corona y Acero · {UNITS.length} figuras con todas sus animaciones y direcciones</p>
         </div>
         <div class="controls">
           <div class="group" role="group" aria-label="Color del jugador">
@@ -457,7 +459,7 @@ function App() {
           </button>
         </div>
         <nav class="tabs" aria-label="Categorías">
-          {CATEGORIES.map((c) => (
+          {VISIBLE_CATEGORIES.map((c) => (
             <Chip key={c} active={cat === c} onClick={() => setCat(c)}>
               {c}
             </Chip>
