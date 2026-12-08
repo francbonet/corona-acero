@@ -3,12 +3,12 @@ import '@fontsource/pixelify-sans/600.css';
 import '@fontsource/silkscreen/400.css';
 import './menu.css';
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
-import titleArt from '../../assets/title-river-town.webp';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MatchConfig } from '../game/match';
 import type { SaveMeta } from '../game/save-store';
 import { GAME_SPEEDS, type GameSettings, VOICE_MODES } from '../game/settings';
 import { NewGameScreen } from './new-game';
+import { renderTitleArt } from './title-art';
 
 /**
  * Menús del juego (fuera de la partida y en pausa): pantalla de título, nueva partida, cargar y guardar,
@@ -106,10 +106,44 @@ function Panel(props: { title: string; children: preact.ComponentChildren; wide?
 
 // ── Pantallas ──
 
+let titleArt: { readonly canvas: HTMLCanvasElement; readonly narrow: boolean } | undefined;
+
 function TitleArt({ dim = false }: { dim?: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let timer = 0;
+    const paint = () => {
+      const target = ref.current;
+      if (!target) return;
+      const { innerWidth, innerHeight, devicePixelRatio } = window;
+      const narrow = innerWidth / innerHeight <= 1.25;
+      const zoom = Math.min(innerWidth / (narrow ? 240 : 570), innerHeight / (narrow ? 480 : 350));
+      const scale = Math.max(1, Math.round(zoom * devicePixelRatio)) / devicePixelRatio;
+      const w = Math.ceil(innerWidth / scale);
+      const h = Math.ceil(innerHeight / scale);
+      if (titleArt?.canvas.width !== w || titleArt.canvas.height !== h || titleArt.narrow !== narrow) {
+        titleArt = { canvas: renderTitleArt(w, h, narrow), narrow };
+      }
+      target.width = w;
+      target.height = h;
+      target.style.width = `${w * scale}px`;
+      target.style.height = `${h * scale}px`;
+      target.getContext('2d')?.drawImage(titleArt.canvas, 0, 0);
+    };
+    paint();
+    const resize = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(paint, 100);
+    };
+    window.addEventListener('resize', resize);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', resize);
+    };
+  }, []);
   return (
     <>
-      <img class="menu-title-art" src={titleArt} alt="" draggable={false} />
+      <canvas class="menu-title-art" ref={ref} aria-hidden="true" />
       {dim && <div class="menu-art-dim" />}
     </>
   );

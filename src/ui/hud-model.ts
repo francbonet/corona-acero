@@ -2,6 +2,7 @@ import { BUILDING_DEFS, BuildingType } from '../data/buildings';
 import { STANCE_NAMES, type Stance } from '../data/combat';
 import { ERA_DEFS } from '../data/eras';
 import { FACTION_DEFS, type Faction } from '../data/factions';
+import { NodeType } from '../data/nodes';
 import { TECH_DEFS, type TechType } from '../data/techs';
 import { WONDER_MINUTES } from '../data/buildings';
 import { RESOURCE_NAMES, type Resource } from '../data/resources';
@@ -297,7 +298,7 @@ function selectionView(client: GameClient, icons: Icons): SelectionView | null {
   // Fuente de recursos.
   const kind = e.resKind[id] as Resource;
   return {
-    icon: icons.resource(kind),
+    icon: icons.resource(e.nodeType[id] === NodeType.Carcass ? 'meat' : kind),
     title: client.nodeName(id),
     lines: [`${RESOURCE_NAMES[kind]}: ${e.resAmount[id]}`],
   };

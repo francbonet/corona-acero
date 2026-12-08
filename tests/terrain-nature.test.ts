@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BuildingType } from '../src/data/buildings';
 import { NodeType } from '../src/data/nodes';
+import { Resource } from '../src/data/resources';
 import { GameClient } from '../src/game/client';
 import { Selection } from '../src/game/selection';
 import { GameMap } from '../src/map/game-map';
@@ -8,6 +9,7 @@ import { Terrain } from '../src/map/terrain';
 import { TREE_VARIANT_COUNT, renderBush, renderDeposit, renderResourceIcon, renderTree } from '../src/render/nature-art';
 import { TerrainPainter } from '../src/render/terrain-art';
 import { createBuilding, createNode } from '../src/sim/world';
+import { buildSnapshot } from '../src/ui/hud-model';
 import { economyWorld, villagerAt } from './helpers/world';
 
 const opaque = (rgba: Uint8ClampedArray) => {
@@ -119,16 +121,31 @@ describe('recursos', () => {
 });
 
 describe('iconos de recursos', () => {
-  it('cinco iconos de 16×16 distintos; el de población lleva el color del equipo', () => {
-    const kinds = ['food', 'wood', 'stone', 'gold', 'pop'] as const;
+  it('seis iconos de 16×16 distintos; el de población lleva el color del equipo', () => {
+    const kinds = ['food', 'meat', 'wood', 'stone', 'gold', 'pop'] as const;
     const imgs = kinds.map((k) => renderResourceIcon(k));
     for (const img of imgs) {
       expect(img.width).toBe(16);
       expect(img.height).toBe(16);
       expect(opaque(img.rgba)).toBeGreaterThan(60);
     }
-    expect(new Set(imgs.map((i) => i.rgba.join(','))).size).toBe(5);
+    expect(new Set(imgs.map((i) => i.rgba.join(','))).size).toBe(kinds.length);
     expect(renderResourceIcon('pop', ['#7a1f1f', '#c0392b', '#e8735f']).rgba).not.toEqual(renderResourceIcon('pop').rgba);
+  });
+
+  it('la ficha de carne usa su icono y sigue contando como comida', () => {
+    const { sim } = economyWorld({ berries: [[16, 16]] });
+    const meat = createNode(sim, NodeType.Carcass, 20, 20);
+    const berries = sim.grid.occupantAt(16, 16);
+    const selection = new Selection();
+    const client = new GameClient(sim, selection, 1, (c) => sim.schedule(c), () => 0);
+    const icons = { resource: (kind: number | string) => String(kind) } as unknown as Parameters<typeof buildSnapshot>[1];
+    selection.replace([meat]);
+    const snapshot = buildSnapshot(client, icons);
+    expect(snapshot.selection).toMatchObject({ title: 'Carne', icon: 'meat', lines: [`Comida: ${sim.entities.resAmount[meat]}`] });
+    expect(snapshot.resources[Resource.Food].icon).toBe(String(Resource.Food));
+    selection.replace([berries]);
+    expect(buildSnapshot(client, icons).selection?.icon).toBe(String(Resource.Food));
   });
 });
 

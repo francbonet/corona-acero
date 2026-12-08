@@ -1,5 +1,5 @@
 import type { Resource } from '../../data/resources';
-import { type Prim, type Vec3, add, box, cross, disc, ell, normalize, pitch, roll, scale, segment, shaped, transformPrims, yaw } from './raster';
+import { type Prim, type Vec3, add, box, cross, disc, ell, grouped, normalize, pitch, roll, scale, segment, shaped, transformPrims, yaw } from './raster';
 import { gallopLeg } from './equine-gallop';
 import { villagerLoad } from './villager-load';
 
@@ -103,10 +103,18 @@ export interface HumanPose {
    * pecho. Entonces su cabeza se pone de cara, para que se vea de frente.
    */
   readonly toolRoll?: number;
-  /** Desplazamiento del arma a lo largo de su eje (estocada, cuerda tensa). */
+  readonly weaponYaw?: number;
+  /** Desplazamiento por el eje del arma. */
   readonly thrust?: number;
   /** Inclinación del torso hacia delante. */
   readonly lean?: number;
+  /** Giro del torso sobre los pies plantados. */
+  readonly twist?: number;
+  /** Separación longitudinal con los pies plantados; signo positivo si va delante el derecho. */
+  readonly stance?: number;
+  readonly weightShift?: number;
+  /** Empuñadura respecto a la cadera y sitio de la mano libre a lo largo del arma. */
+  readonly grip?: { readonly point: Vec3; readonly axis: Vec3; readonly second?: number };
   /** Caída al morir (0–90). */
   readonly fall?: number;
   /** Rodilla doblada al dar el paso (cuánto se acorta cada pierna). */
@@ -117,9 +125,10 @@ export interface HumanPose {
   /** Arma distinta de la del aspecto (las herramientas de los aldeanos). */
   readonly weapon?: Weapon;
   readonly load?: Resource;
-  /** El arco o la ballesta, tensos. */
-  readonly drawn?: boolean;
-  /** Cuánto suben el arco o el arcabuz desde la posición de transporte (0–1). */
+  /** Tensión del arco (0–1); sin valor, la flecha está fuera del arco. */
+  readonly bowPull?: number;
+  readonly loaded?: boolean;
+  /** Cuánto sube el arma de tiro desde la posición de transporte (0–1). */
   readonly aim?: number;
 }
 
@@ -202,7 +211,9 @@ function foot(end: Vec3): Prim {
 export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   const P: Prim[] = [];
   const seated = pose.seatY !== undefined;
-  const hipY = (pose.seatY ?? HIP) + (pose.bob ?? 0);
+  const stance = seated ? undefined : pose.stance;
+  const weightShift = stance === undefined ? 0 : pose.weightShift ?? 0;
+  const hipY = (pose.seatY ?? (stance === undefined ? HIP : 9.05)) + (pose.bob ?? 0);
   const legs = look.legs ?? 'pants';
   const skin = look.skin ?? 'skin';
   const gown = (look.robe || look.dress) && !seated;
@@ -220,6 +231,15 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   };
   if (seated) {
     for (const side of [-1, 1]) leg(side, [side * 2.0, hipY + 0.6, 0.6], roll(fwd(DOWN, 62), side * 16), roll(fwd(DOWN, -4), side * 10));
+  } else if (stance !== undefined) {
+    for (const side of [-1, 1]) {
+      const start: Vec3 = [side * 1.03, hipY, weightShift];
+      const end: Vec3 = [side * 1.3, 0, side * stance];
+      const span = add(end, scale(start, -1));
+      const knee = bentJoint(start, normalize(span), Math.hypot(...span), THIGH - 0.2, SHIN, [side * 0.25, 0, 1]);
+      leg(side, start, normalize(add(knee, scale(start, -1))), normalize(add(end, scale(knee, -1))));
+    }
+    P.push({ ...ell([0, hipY + 0.3, weightShift], [4, 2.3, 2.8], legs), group: 'hips' });
   } else {
     const legL = pose.legL ?? 0;
     const legR = pose.legR ?? 0;
@@ -242,7 +262,7 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
     const apron = look.apron;
     P.push({
       ...shaped(
-        box([0, (top + bottom) / 2, 0], [3.9, top - bottom, 2.9], look.tunic, (face, a, b) => {
+        box([0, (top + bottom) / 2, weightShift * 0.55], [3.9, top - bottom, 2.9], look.tunic, (face, a, b) => {
           if (face === '+v' || face === '-v') return undefined;
           if (apron && face === '+w' && Math.abs(a) < 0.57 && b > -0.79) return apron;
           if (Math.abs(a + 0.35 - b * 0.18) < 0.15 || Math.abs(a - 0.72) < 0.13) return `${look.tunic}-`;
@@ -302,15 +322,16 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   const held = pose.weapon ?? look.weapon;
   const ranged = rangedGrip(held, hipY, pose);
   const load = pose.load === undefined ? undefined : villagerLoad(pose.load, hipY, (pose.legL ?? 0) / 24);
-  const right = load?.right ?? ranged?.right;
-  const left = load?.left ?? ranged?.left;
+  const grip = pose.grip;
+  const right = load?.right ?? ranged?.right ?? (grip && add(grip.point, [0, hipY, 0]));
+  const left = load?.left ?? ranged?.left ?? (grip?.second !== undefined && right ? add(right, scale(grip.axis, grip.second)) : undefined);
   const armR = right
-    ? reachArm(shoulderR, right, [1, load ? -1 : pose.drawn ? 0.15 : -0.7, -0.35], sleeves, skin, 'armR', load && look.trim)
+    ? reachArm(shoulderR, right, [1, load ? -1 : (pose.bowPull ?? 0) > 0.6 ? 0.15 : -0.7, -0.35], sleeves, skin, 'armR', (load || grip) && look.trim)
     : arm(shoulderR, dirR, pose.elbowR ?? 0, sleeves, skin, 'armR', look.trim);
   const armL = left
-    ? reachArm(shoulderL, left, [-0.55, -1, -0.3], sleeves, skin, 'armL', load && look.trim)
+    ? reachArm(shoulderL, left, [-0.55, -1, -0.3], sleeves, skin, 'armL', (load || grip) && look.trim)
     : arm(shoulderL, dirL, pose.elbowL ?? 0, sleeves, skin, 'armL', look.trim);
-  const toolDir = ranged?.axis ?? roll(fwd(armR.fore, pose.tool ?? 0), pose.toolRoll ?? 0);
+  const toolDir = grip?.axis ?? ranged?.axis ?? yaw(roll(fwd(armR.fore, pose.tool ?? 0), pose.toolRoll ?? 0), pose.weaponYaw ?? 0);
   upper.push(...armR.prims, ...armL.prims, ...(load?.parts ?? weapon(held, armR.hand, armL.hand, toolDir, pose)));
   if (look.shield) {
     const pieces = shield(look.shield, armL.hand, hipY);
@@ -321,8 +342,11 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   }
 
   const lean = (pose.lean ?? 0) + (load?.lean ?? 0);
+  const twist = pose.twist ?? 0;
   const pivot: Vec3 = [0, hipY, 0];
-  P.push(...(lean ? transformPrims(upper, (p) => add(pivot, pitch(add(p, scale(pivot, -1)), lean)), (v) => pitch(v, lean)) : upper));
+  const moveUpper = (v: Vec3) => pitch(yaw(v, twist), lean);
+  const center: Vec3 = [0, hipY, weightShift];
+  P.push(...(lean || twist || weightShift ? transformPrims(upper, (p) => add(center, moveUpper(add(p, scale(pivot, -1)))), moveUpper) : upper));
 
   const fall = pose.fall ?? 0;
   if (!fall) return P;
@@ -348,11 +372,15 @@ function reachArm(shoulder: Vec3, target: Vec3, bend: Vec3, sleeves: string, ski
   const reach = add(target, scale(shoulder, -1));
   const axis = normalize(reach);
   const distance = Math.min(Math.hypot(...reach), ARM_UPPER + ARM_FORE - 0.01);
-  const along = (distance ** 2 + ARM_UPPER ** 2 - ARM_FORE ** 2) / (2 * distance);
-  const outward = normalize(cross(axis, cross(bend, axis)));
-  const joint = add(add(shoulder, scale(axis, along)), scale(outward, Math.sqrt(ARM_UPPER ** 2 - along ** 2)));
+  const joint = bentJoint(shoulder, axis, distance, ARM_UPPER, ARM_FORE, bend);
   const hand = add(shoulder, scale(axis, distance));
   return drawArm(shoulder, joint, hand, sleeves, skin, group, trim);
+}
+
+function bentJoint(root: Vec3, axis: Vec3, distance: number, upper: number, lower: number, bend: Vec3): Vec3 {
+  const along = (distance ** 2 + upper ** 2 - lower ** 2) / (2 * distance);
+  const outward = normalize(cross(axis, cross(bend, axis)));
+  return add(add(root, scale(axis, along)), scale(outward, Math.sqrt(Math.max(0, upper ** 2 - along ** 2))));
 }
 
 function drawArm(shoulder: Vec3, joint: Vec3, hand: Vec3, sleeves: string, skin: string, group: string, trim?: boolean) {
@@ -414,10 +442,12 @@ interface RangedGrip {
 function rangedGrip(kind: Weapon, hipY: number, pose: HumanPose): RangedGrip | undefined {
   const aim = pose.aim ?? 0;
   if (kind === 'bow' || kind === 'longbow') {
+    const released = pose.bowPull === undefined && aim >= 0.8;
+    const pull = pose.bowPull ?? (released ? 1 : 0);
     return {
-      left: [-3.6 + 3.43 * aim, hipY + 2.85 + 4.6 * aim, 2.7 + 3.88 * aim],
-      right: aim ? [-0.62 - (pose.drawn ? 0.24 : 0.91 * aim), hipY + 3.87 + 4.27 * aim, 1.21 + (pose.drawn ? 0.19 : 3.18 * aim)] : undefined,
-      axis: normalize([0.49 * (1 - aim), 0, 1]),
+      left: [-3.6 + 3.25 * aim, hipY + 2.85 + 4.56 * aim, 2.7 + 3.56 * aim],
+      right: aim ? [-1.25 - 0.57 * pull, hipY + 2.55 + 5.2 * aim + 0.49 * pull, 2.1 + 2.23 * aim - 2.97 * pull - (released ? 0.82 : 0)] : undefined,
+      axis: normalize([0.46 * (1 - aim) + (pose.twist ?? 0) * -0.015, 0, 1]),
     };
   }
   if (kind === 'arquebus') {
@@ -425,6 +455,11 @@ function rangedGrip(kind: Weapon, hipY: number, pose: HumanPose): RangedGrip | u
     const grip: Vec3 = [-0.5 + 1.24 * aim, hipY + 2.85 + 4.42 * aim, 2.05 + 0.33 * aim];
     const right = add(grip, scale(axis, pose.thrust ?? 0));
     return { right, left: add(add(right, scale(axis, 3.9)), [0, -0.43, 0]), axis };
+  }
+  if (kind === 'crossbow') {
+    const axis = normalize([0.16 * (1 - aim), -0.34 + 0.39 * aim, 1]);
+    const right: Vec3 = [0.26, hipY + 3.3 + 3.7 * aim, 2.3 + 0.74 * aim];
+    return { right, left: add(add(right, scale(axis, 2.75)), [-0.35, -0.28, 0]), axis };
   }
   return undefined;
 }
@@ -533,11 +568,14 @@ function weapon(kind: Weapon, hand: Vec3, handL: Vec3, dir: Vec3, pose: HumanPos
     case 'bigSword':
     case 'knife': {
       const len = kind === 'bigSword' ? 7 : kind === 'knife' ? 3 : 6;
-      return [
-        segment(back(1.2), d, 1.4, 0.9, 0.9, 'leather'),
-        segment(add(add(h, scale(d, 0.5)), [-1.15, 0, 0]), [1, 0, 0], 2.3, 0.58, 0.56, 'iron'),
+      const handle = kind === 'bigSword' ? 1.8 : 1.2;
+      const guard = normalize(Math.hypot(d[0], d[2]) > 0.05 ? [d[2], 0, -d[0]] : [1, 0, 0]);
+      const guardSpan = kind === 'knife' ? 1.35 : 2.3;
+      return grouped([
+        segment(back(handle), d, handle + 0.2, 0.9, 0.9, 'leather'),
+        segment(add(add(h, scale(d, 0.5)), scale(guard, -guardSpan / 2)), guard, guardSpan, 0.58, 0.56, 'iron'),
         shaped(segment(add(h, scale(d, 0.8)), d, len, 0.94, 0.47, 'steel'), 'rbox', 0.39),
-      ];
+      ], 'weapon');
     }
     case 'spear':
     case 'pike':
@@ -545,15 +583,15 @@ function weapon(kind: Weapon, hand: Vec3, handL: Vec3, dir: Vec3, pose: HumanPos
     case 'lance': {
       const len = kind === 'pike' ? 15 : kind === 'lance' ? 13 : kind === 'javelin' ? 8 : 13;
       const tail = kind === 'javelin' ? 3 : kind === 'lance' ? 4 : kind === 'pike' ? 6.5 : 5;
-      return [
+      return grouped([
         cyl(back(tail), d, len, kind === 'lance' ? 1.3 : 0.79, kind === 'lance' ? 1.3 : 0.79, 'wood', 0.85,
           kind === 'lance' ? (_f, _a, b) => b > -0.15 && b < 0.38 ? 'teamCloth' : undefined : undefined),
         shaped(segment(add(back(tail), scale(d, len)), d, 2.15, 1.28, 0.73, 'steel'), 'rbox', 0.12),
-      ];
+      ], 'weapon');
     }
     case 'halberd': {
       const tip = add(back(5), scale(d, 13));
-      return [segment(back(5), d, 13, 1, 1, 'wood'), box(add(tip, scale(d, -1.5)), [0.8, 2.6, 2.6], 'steel'), segment(tip, d, 1.6, 1, 1, 'steel')];
+      return grouped([segment(back(5), d, 13, 1, 1, 'wood'), shaped(head(add(tip, scale(d, -1.5)), 3.3, 0.68, 2.32, 'steel'), 'rbox', 0.68), segment(tip, d, 1.6, 1, 1, 'steel')], 'weapon');
     }
     case 'bow':
     case 'longbow': {
@@ -561,7 +599,7 @@ function weapon(kind: Weapon, hand: Vec3, handL: Vec3, dir: Vec3, pose: HumanPos
       const half = kind === 'longbow' ? 7.65 : 5.7;
       const mid = handL;
       const up = normalize([0.23 - 0.86 * (1 - aim), 1, 0.21 * (1 - aim)]);
-      const curve = pose.drawn ? 2.91 : 2.37;
+      const curve = 2.37 + 0.65 * (pose.bowPull ?? 0);
       const limbPoint = (length: number, bend: number) => add(add(mid, scale(up, half * length)), scale(d, -curve * bend));
       const top = limbPoint(1, 1);
       const bottom = limbPoint(-1, 1);
@@ -570,7 +608,7 @@ function weapon(kind: Weapon, hand: Vec3, handL: Vec3, dir: Vec3, pose: HumanPos
       const upperTip = limbPoint(0.83, 0.57);
       const lowerTip = limbPoint(-0.83, 0.57);
       const nock = add(hand, [0, 0.36, 0.02]);
-      const pull = pose.drawn ? nock : add(mid, scale(d, -curve));
+      const pull = pose.bowPull === undefined ? add(mid, scale(d, -curve)) : nock;
       const between = (from: Vec3, to: Vec3, width: number, material: string) => {
         const axis = add(to, scale(from, -1));
         return cyl(from, axis, Math.hypot(...axis) + 0.07, width, width, material, 0.81, undefined, 'bow');
@@ -586,18 +624,29 @@ function weapon(kind: Weapon, hand: Vec3, handL: Vec3, dir: Vec3, pose: HumanPos
         between(top, pull, 0.38, 'rope'),
         between(pull, bottom, 0.38, 'rope'),
       ];
-      if (pose.drawn) {
+      if (pose.bowPull !== undefined) {
         const tip = add(add(mid, scale(d, 1.82)), [0.04, 0.63, 0]);
         const arrowDir = normalize(add(tip, scale(nock, -1)));
-        parts.push(between(nock, tip, 0.46, 'wood'), cyl(tip, arrowDir, 0.79, 0.73, 0.51, 'iron', 0.28));
+        parts.push({ ...between(nock, tip, 0.46, 'wood'), group: 'arrow' }, cyl(tip, arrowDir, 0.79, 0.73, 0.51, 'iron', 0.28, undefined, 'arrow'));
       }
       return parts;
     }
     case 'crossbow': {
-      const fwdDir: Vec3 = normalize([0, 0.05, 1]);
-      const stock = add(h, [-1.5, 0.6, 0]);
-      const front = add(stock, scale(fwdDir, 6));
-      return [segment(add(stock, scale(fwdDir, -1)), fwdDir, 7, 1.2, 1.2, 'wood'), box(front, [6, 0.8, 0.8], 'woodDark'), box(add(front, [0, 0, -0.9]), [5, 0.4, 0.4], 'string')];
+      const stock = add(h, [0, 0.48, 0]);
+      const front = add(stock, scale(d, 4.75));
+      const limbAxis = normalize([d[2], 0, -d[0]]);
+      const tips = [-1, 1].map((s) => add(add(front, scale(limbAxis, s * 3.1)), scale(d, -0.66)));
+      const nock = add(add(stock, [0, 0.35, 0]), scale(d, pose.loaded ? 1 : 4.05));
+      const join = (from: Vec3, until: Vec3, width: number, mat: string) => {
+        const axis = add(until, scale(from, -1));
+        return segment(from, axis, Math.hypot(...axis), width, width, mat);
+      };
+      const pieces = grouped([
+        shaped(segment(add(stock, scale(d, -2.05)), d, 7.15, 1.16, 1.3, 'wood'), 'rbox'),
+        ...tips.flatMap((tip) => [join(front, tip, 0.78, 'iron'), join(tip, nock, 0.34, 'string')]),
+      ], 'crossbow');
+      if (pose.loaded) pieces.push({ ...segment(nock, d, 4.7, 0.35, 0.35, 'iron'), group: 'bolt' });
+      return pieces;
     }
     case 'arquebus': {
       const grip = add(hand, [0, 0.31, 0]);

@@ -3,6 +3,7 @@ import { RESOURCES } from '../src/data/resources';
 import { UNIT_DEFS, UNIT_TYPE_COUNT, UnitType } from '../src/data/units';
 import { HALF_W } from '../src/render/iso';
 import { TEAM_COLORS } from '../src/render/palette';
+import { ATTACK_FRAMES, ATTACK_IMPACT, attackFrame } from '../src/render/rig/attack-motion';
 import { Job, unitModel } from '../src/render/rig/catalog';
 import { rampsFor } from '../src/render/rig/materials';
 import { DIRECTIONS, add, box, ell, mirror, opaqueBounds, rasterize, scale, shaped } from '../src/render/rig/raster';
@@ -89,6 +90,43 @@ describe('figuras de las unidades', () => {
     expect(facingSign('SW')).toBe(-1);
     expect(facingSign('E')).toBe(1);
     expect(facingSign('N')).toBe(0);
+  });
+});
+
+describe('ataques de las unidades', () => {
+  it('muestra el impacto al empezar la recarga y prepara el golpe siguiente al terminarla', () => {
+    const frame = (elapsed: number, cycle = 900) => attackFrame(elapsed, cycle, ATTACK_FRAMES, ATTACK_IMPACT, 92);
+    expect(frame(0)).toBe(ATTACK_IMPACT);
+    expect(frame(100)).toBe(ATTACK_IMPACT + 1);
+    expect(frame(470)).toBe(ATTACK_FRAMES - 1);
+    expect(frame(890)).toBe(ATTACK_IMPACT - 1);
+    expect(frame(1000, 3500)).toBe(ATTACK_FRAMES - 1);
+    expect(frame(3490, 3500)).toBe(ATTACK_IMPACT - 1);
+  });
+
+  it('mantiene ambos pies apoyados mientras el peso cambia de un pie al otro', () => {
+    for (const type of [UnitType.Militia, UnitType.Pikeman, UnitType.Halberdier, UnitType.Arquebusier]) {
+      const m = unitModel(type);
+      const boots = (frame: number) => m.pose('attack', frame).filter((part) => part.mat === 'boot');
+      const start = boots(0);
+      expect(start).toHaveLength(2);
+      for (let frame = 1; frame < ATTACK_FRAMES; frame++) {
+        boots(frame).forEach((part, i) => part.center.forEach((v, axis) => expect(v).toBeCloseTo(start[i].center[axis], 6)));
+      }
+    }
+  });
+
+  it('la flecha, el virote y la jabalina salen de las manos en el fotograma de disparo', () => {
+    for (const [type, group] of [
+      [UnitType.Archer, 'arrow'],
+      [UnitType.Longbowman, 'arrow'],
+      [UnitType.Crossbowman, 'bolt'],
+      [UnitType.Jinete, 'weapon'],
+    ] as const) {
+      const m = unitModel(type);
+      expect(m.pose('attack', ATTACK_IMPACT - 1).some((part) => part.group === group)).toBe(true);
+      expect(m.pose('attack', ATTACK_IMPACT).some((part) => part.group === group)).toBe(false);
+    }
   });
 });
 

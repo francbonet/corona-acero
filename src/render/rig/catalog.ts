@@ -1,5 +1,6 @@
 import type { Resource } from '../../data/resources';
 import { UnitType } from '../../data/units';
+import { ATTACK_FRAMES, ATTACK_IMPACT, attackPose } from './attack-motion';
 import { GALLOP_STRIDE, gallopBody } from './equine-gallop';
 import type { Prim } from './raster';
 import {
@@ -31,6 +32,8 @@ export interface AnimSpec {
   readonly frames: number;
   /** Duración de cada fotograma (las de ataque se ajustan a la cadencia de la unidad). */
   readonly frameMs: number;
+  /** Fotograma de contacto o disparo sincronizado con el golpe de la simulación. */
+  readonly impactFrame?: number;
 }
 
 /** Oficios de los aldeanos: cada uno lleva su herramienta al andar y en reposo. */
@@ -76,10 +79,11 @@ const LARGE = { cell: 48, originX: 24, originY: 42 } as const;
 /** Fotogramas de un ciclo de andar (dos pasos). */
 export const WALK_FRAMES = 8;
 
+const ATTACK_ANIM: AnimSpec = { name: 'attack', frames: ATTACK_FRAMES, frameMs: 92, impactFrame: ATTACK_IMPACT };
 const HUMAN_ANIMS: readonly AnimSpec[] = [
   { name: 'idle', frames: 2, frameMs: 600 },
   { name: 'walk', frames: WALK_FRAMES, frameMs: 85 },
-  { name: 'attack', frames: 4, frameMs: 150 },
+  ATTACK_ANIM,
   { name: 'die', frames: 5, frameMs: 100 },
 ];
 const VILLAGER_ANIMS: readonly AnimSpec[] = [
@@ -136,57 +140,6 @@ function rest(style: Style): HumanPose {
       return { armR: 9, elbowR: 16, tool: 33, armL: 14 };
   }
 }
-
-const ATTACKS: Readonly<Record<Style, readonly HumanPose[]>> = {
-  melee: [
-    { armR: 155, tool: -25, armL: 35, lean: -4 },
-    { armR: 100, tool: 30, armL: 40, lean: 10 },
-    { armR: 50, tool: 50, armL: 40, lean: 12 },
-    { armR: 22, tool: 55, armL: 30, lean: 4 },
-  ],
-  thrust: [
-    { armR: 45, tool: 45, armL: 40, thrust: -3, lean: -3 },
-    { armR: 55, tool: 35, armL: 50, thrust: 0.8, lean: 6 },
-    { armR: 52, tool: 38, armL: 48, thrust: 0, lean: 4 },
-    { armR: 45, tool: 45, armL: 40, thrust: -1.2, lean: 2 },
-  ],
-  couch: [
-    { armR: 70, tool: 20, armL: 30, thrust: -2.5 },
-    { armR: 80, tool: 10, armL: 30, thrust: 1.5 },
-    { armR: 75, tool: 15, armL: 30, thrust: 0.8 },
-    { armR: 70, tool: 20, armL: 30, thrust: 0 },
-  ],
-  bow: [
-    { aim: 0.62, legL: 9, legR: -11, lean: 3 },
-    { aim: 1, drawn: true, legL: 13, legR: -14 },
-    { aim: 0.92, legL: 13, legR: -14, lean: -4 },
-    { aim: 0.29, legL: 6, legR: -9, lean: 2 },
-  ],
-  crossbow: [
-    { armR: 78, armL: 84 },
-    { armR: 82, armL: 88, lean: -5 },
-    { armR: 60, armL: 70 },
-    { armR: 40, armL: 50, lean: 8 },
-  ],
-  gun: [
-    { aim: 0.87, legL: 14, legR: -11, lean: 7 },
-    { aim: 1, legL: 14, legR: -11, thrust: -0.55, lean: -5 },
-    { aim: 0.48, legL: 11, legR: -9, lean: 3 },
-    { aim: 0.12, legL: 7, legR: -8, lean: 6 },
-  ],
-  staff: [
-    { armR: 60, armL: 20 },
-    { armR: 120, armL: 50 },
-    { armR: 150, armL: 70 },
-    { armR: 95, armL: 35 },
-  ],
-  throw: [
-    { armR: 165, tool: 10, armL: 40, lean: -6 },
-    { armR: 140, tool: 20, armL: 50, lean: -2 },
-    { armR: 80, tool: 50, armL: 40, lean: 8 },
-    { armR: 40, tool: 80, armL: 25, lean: 3 },
-  ],
-};
 
 const WORK: Readonly<Record<'chop' | 'mine' | 'farm' | 'build', { readonly weapon: Weapon; readonly poses: readonly HumanPose[] }>> = {
   chop: {
@@ -272,7 +225,7 @@ function humanPose(look: HumanLook, anim: AnimName, f: number, job: Job = Job.No
       };
     }
     case 'attack':
-      return look.weapon === 'none' ? { ...ATTACKS.melee[f], weapon: 'knife' } : ATTACKS[style][f];
+      return attackPose(look.weapon, f, false, !!look.shield);
     case 'die':
       // Suelta el arma al caer.
       return { fall: [0, 24, 50, 74, 90][f], armR: [20, 60, 110, 150, 160][f], armL: [20, 50, 100, 140, 150][f], legL: [0, -10, -15, -5, 0][f], weapon: 'none' };
@@ -327,13 +280,12 @@ function cavalry(look: HumanLook, horse: BeastLook = HORSE): UnitModel {
           { gallop: phase, ...motion },
         );
       }
-      const hp = humanPose(look, anim === 'die' ? 'idle' : anim, anim === 'die' ? 0 : f);
-      const bp: BeastPose =
-        anim === 'die'
-          ? { fall: [0, 22, 50, 76, 90][f] }
-          : anim === 'attack'
-            ? { headDown: [0, 8, 4, 0][f] }
-            : { headDown: f * 6 };
+      if (anim === 'attack') {
+        const head = look.weapon === 'lance' ? [-1, -4, 0, 12, 9, 3, 0] : [0, -3, -1, 7, 5, 2, 0];
+        return rider(look, horse, attackPose(look.weapon, f, true), { headDown: head[f], bob: f === ATTACK_IMPACT ? -0.28 : 0 });
+      }
+      const hp = humanPose(look, 'idle', anim === 'die' ? 0 : f);
+      const bp: BeastPose = anim === 'die' ? { fall: [0, 22, 50, 76, 90][f] } : { headDown: f * 6 };
       return rider(look, horse, bp.fall ? { ...hp, weapon: 'none' } : hp, bp);
     },
   };
@@ -342,14 +294,19 @@ function cavalry(look: HumanLook, horse: BeastLook = HORSE): UnitModel {
 const BEAST_ANIMS: readonly AnimSpec[] = [
   { name: 'idle', frames: 2, frameMs: 900 },
   { name: 'walk', frames: WALK_FRAMES, frameMs: 85 },
-  { name: 'attack', frames: 4, frameMs: 150 },
+  ATTACK_ANIM,
   { name: 'die', frames: 5, frameMs: 100 },
 ];
 
 function animal(look: BeastLook, grazes: boolean, size = 1.35): UnitModel {
   const pose = (anim: AnimName, f: number): Prim[] => {
     if (anim === 'walk') return beast(look, { gait: (2 * Math.PI * f) / WALK_FRAMES, stride: 30, bob: -0.15 * (1 - Math.cos((4 * Math.PI * f) / WALK_FRAMES)) });
-    if (anim === 'attack') return beast(look, { headDown: [-10, 28, 12, 0][f], bob: [0, -0.5, 0, 0][f] });
+    if (anim === 'attack') {
+      if (look.extra === 'tusks') {
+        return beast(look, { headDown: [10, 24, 31, -14, -8, 3, 8][f], bob: [0, -0.2, -0.32, 0.26, 0.13, 0, 0][f] });
+      }
+      return beast(look, { headDown: [0, -7, -13, 23, 16, 5, 0][f], muzzleTilt: [0, 8, 18, 19, 10, 4, 0][f], bob: [0, -0.18, -0.42, 0.09, -0.15, 0, 0][f] });
+    }
     if (anim === 'die') return beast(look, { fall: [0, 22, 50, 76, 90][f] });
     return beast(look, { headDown: grazes && f === 1 ? 40 : 0 });
   };
@@ -360,7 +317,7 @@ function animal(look: BeastLook, grazes: boolean, size = 1.35): UnitModel {
 const SIEGE_ANIMS: readonly AnimSpec[] = [
   { name: 'idle', frames: 1, frameMs: 1000 },
   { name: 'walk', frames: 2, frameMs: 160 },
-  { name: 'attack', frames: 4, frameMs: 150 },
+  { ...ATTACK_ANIM, frameMs: 150 },
   { name: 'die', frames: 3, frameMs: 130 },
 ];
 
@@ -488,7 +445,7 @@ function make(type: UnitType): UnitModel {
       );
     case UnitType.Ram:
       return siege((anim, f) => {
-        if (anim === 'attack') return ram([-1.5, 2.5, 1.2, 0][f]);
+        if (anim === 'attack') return ram([-0.5, -2.15, -3, 3.2, 2.3, 0.8, 0][f]);
         if (anim === 'walk') return ram(0, f * 0.5);
         if (anim === 'die') return wreck(ram(0), f);
         return ram(0);
@@ -499,7 +456,7 @@ function make(type: UnitType): UnitModel {
           if (anim === 'walk') return trebuchet(0, 0, f * 0.5);
           if (anim === 'deploy') return trebuchet((f + 1) / 4, 0);
           if (anim === 'ready') return trebuchet(1, 0);
-          if (anim === 'attack') return trebuchet(1, [0, 70, 130, 50][f]);
+          if (anim === 'attack') return trebuchet(1, [0, 13, 38, 92, 130, 58, 0][f]);
           if (anim === 'die') return wreck(trebuchet(1, 0), f);
           return trebuchet(0, 0);
         },
@@ -507,7 +464,7 @@ function make(type: UnitType): UnitModel {
       );
     case UnitType.Bombard:
       return siege((anim, f) => {
-        if (anim === 'attack') return bombard([0, 2.2, 1.2, 0.4][f]);
+        if (anim === 'attack') return bombard([0, 0, 0, 3.1, 2.0, 0.85, 0][f]);
         if (anim === 'walk') return bombard(0, f * 0.5);
         if (anim === 'die') return wreck(bombard(0), f);
         return bombard(0);

@@ -67,7 +67,7 @@ Cada sprite usa **4 tonos reservados** (por ejemplo magentas puros, que no apare
 |---|---|---|
 | Reposo | 2 | Lenta (500 ms) |
 | Desplazarse | 8 a pie, 24 al galope | Según lo que avanza (unos 100 ms a paso de aldeano) |
-| Atacar | 4–6 | Según la cadencia de la unidad |
+| Atacar | 7 | Contacto o disparo sincronizado con la cadencia de la unidad |
 | Morir | 5 | 100 ms y se queda el cadáver |
 | Trabajar (aldeano: talar, minar, cosechar, construir) | 4 | 120 ms |
 | Cargar (aldeano con recurso a cuestas) | Andar con variante | 100 ms |
@@ -85,6 +85,7 @@ Cada sprite usa **4 tonos reservados** (por ejemplo magentas puros, que no apare
 - **Animales y caballería.** Al andar se orientan según el desplazamiento del paso en pantalla. Cuando están quietos, las vistas de frente y de espaldas se giran unos 30° para mostrar el costado. Los animales van a ×1,25–1,5 de su modelo para que se lean junto a las personas.
 - **Legibilidad**: cada línea de unidades necesita una silueta distinguible a x1. Los lanceros llevan un arma larga vertical, los arqueros un arco curvado y una aljaba, la caballería se ve más ancha y los caballeros llevan yelmo cerrado. El color del jugador se ve en paños teñidos, bandas, escudos, mantas y gualdrapas.
 - **Tiradores**: el arquero lleva capucha corta, arco oscuro y aljaba a la espalda. El arquero de arco largo lleva cofia, arco de madera clara y bolsa de flechas a la cadera. Ambos muestran la flecha en la cuerda al tensar. El arcabucero lleva celada abierta y bandolera, sujeta el arma con las dos manos y la recoge un poco al disparar.
+- **Ataque**. A pie, los combatientes plantan los pies y desplazan el peso. La espada corta de lado, la espada larga y la alabarda bajan desde lo alto y la pica y la lanza avanzan por su propio eje. A caballo, el jinete da el tajo al costado o baja la lanza. La flecha, el virote y la jabalina salen de la pose al disparar o lanzar. El arcabucero acusa el retroceso y baja el arma para recuperarse.
 - Mejoras de una misma línea (por ejemplo, milicia → hombre de armas → espadachín): misma base, con más armadura y otro casco.
 
 ## 5. Edificios
@@ -167,9 +168,9 @@ Los iconos se muestran al mayor múltiplo que cabe en su hueco contando la densi
   - En pantallas estrechas la consola se abre: la selección pasa a una fila propia y la rejilla lleva su propio marco dorado.
 - Abajo a la derecha, el minimapa en un pozo oscuro con filete de oro.
 
-**Pantalla de título y menús** (`src/ui/menu.tsx`, `assets/title-river-town.webp`):
-- Una ilustración en pixel art muestra una villa fortificada al atardecer, con un puente de piedra y faroles reflejados en el río.
-- La ilustración cubre toda la ventana. En pantallas anchas, el cuadro del título va a la izquierda, sobre la ladera. En pantallas verticales, el recorte se centra en el castillo y el cuadro va abajo.
+**Pantalla de título y menús** (`src/ui/menu.tsx`, `src/ui/title-art.ts`):
+- La portada reúne el terreno, los edificios y las unidades del juego en una villa isométrica junto a un vado. Un camino une el bosque con la plaza, y fuera de la muralla están el molino y los campos.
+- La escena cubre toda la ventana. En pantallas anchas, la villa queda a la derecha del menú. En pantallas verticales, la cámara la encuadra por encima del cuadro del título.
 - Los menús (nueva partida, partidas guardadas, opciones, atajos y pausa) son paneles de pergamino con marco de madera, con botones de madera y el principal en oro. Fuera de la partida llevan detrás la ilustración del título, algo oscurecida; en partida, oscurecen el juego.
 
 **Pantallas estrechas.** No se corta nada desde 480 px, contando el peor caso: cifras de cuatro dígitos y población 200/200.

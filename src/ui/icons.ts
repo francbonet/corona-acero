@@ -26,8 +26,8 @@ export class Icons {
     private readonly eraOf: (player: number) => number,
   ) {}
 
-  /** Icono de recurso por índice (0 comida, 1 madera, 2 piedra, 3 oro) o 'pop'. */
-  resource(r: number | 'pop', player = 1): string {
+  /** Icono de recurso por índice (0 comida, 1 madera, 2 piedra, 3 oro), carne en la selección, o población. */
+  resource(r: number | 'meat' | 'pop', player = 1): string {
     const key = typeof r === 'number' ? RESOURCE_KEYS[r] : r;
     return this.memo(`res:${key}:${key === 'pop' ? player : 0}`, () => {
       const img = renderResourceIcon(key, team(player));

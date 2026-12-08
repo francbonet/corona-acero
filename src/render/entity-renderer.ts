@@ -15,6 +15,7 @@ import type { AnchoredTexture, NodeArt } from './node-art';
 import { TREE_VARIANT_COUNT, type TreeSpeciesName } from './nature-art';
 import { Terrain, TreeKind } from '../map/terrain';
 import { TEAM_COLORS } from './palette';
+import { attackFrame } from './rig/attack-motion';
 import { type AnimName, Job } from './rig/catalog';
 import type { Particles } from './particles';
 import { DIR8, type Dir8, type UnitArt, dirFromScreen, facingSign } from './unit-art';
@@ -413,7 +414,7 @@ export class EntityRenderer {
     this.lastDir[id] = DIR8.indexOf(view.dir);
 
     if (moving && this.particles && this.liveNow && this.onScreen(wx, wy)) this.dust(id, view, type, wx, wy, nowMs);
-    const { anim, frame } = this.unitAnimation(id, type, working, moving, nowMs);
+    const { anim, frame } = this.unitAnimation(id, type, working, moving, nowMs, alpha);
     const model = this.art.units.model(type);
     const load = (e.mask[id] & Comp.Worker) !== 0 && e.carryAmount[id] > 0 && !working
       ? RESOURCES[e.carryKind[id]] ?? Resource.Food
@@ -481,7 +482,7 @@ export class EntityRenderer {
   }
 
   /** Qué animación toca según lo que hace la unidad, y qué fotograma. */
-  private unitAnimation(id: number, type: UnitType, working: boolean, moving: boolean, nowMs: number): { anim: AnimName; frame: number } {
+  private unitAnimation(id: number, type: UnitType, working: boolean, moving: boolean, nowMs: number, alpha: number): { anim: AnimName; frame: number } {
     const e = this.sim.entities;
     const model = this.art.units.model(type);
     const spec = (name: AnimName) => model.anims.find((a) => a.name === name);
@@ -507,13 +508,19 @@ export class EntityRenderer {
         if (node === NodeType.Farm || node === NodeType.Berries) return timed('farm');
         return timed('build');
       }
-      if (spec('attack')) {
+      const attack = spec('attack');
+      if (attack) {
         const stats = this.sim.stats.unit(e.owner[id], type).attack;
         const reload = stats ? Math.max(1, stats.reloadTicks) : 0;
         if (reload > 0 && e.attackTarget[id] !== 0) {
-          // El golpe sale justo cuando la cadencia vuelve a empezar: ese es el fotograma 1.
+          if (attack.impactFrame !== undefined) {
+            const tickMs = 1000 / this.sim.tickRate;
+            const elapsed = (Math.max(0, reload - e.attackCooldown[id]) + alpha) * tickMs;
+            return { anim: 'attack', frame: attackFrame(elapsed, reload * tickMs, attack.frames, attack.impactFrame, attack.frameMs) };
+          }
+          // Las hojas dibujadas a mano conservan el orden histórico de fotogramas.
           const p = 1 - e.attackCooldown[id] / reload;
-          return { anim: 'attack', frame: p < 0.2 ? 1 : p < 0.4 ? 2 : p < 0.75 ? 3 : 0 };
+          return { anim: 'attack', frame: Math.min(attack.frames - 1, p < 0.2 ? 1 : p < 0.4 ? 2 : p < 0.75 ? 3 : 0) };
         }
         return timed('attack');
       }

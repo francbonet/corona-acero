@@ -136,8 +136,9 @@ export function unitCard(type: UnitType, m: UnitModel, team: readonly [string, s
   }
   const k = BUST_SCALE;
   // Los tiradores, apuntando: en reposo el cuerpo tapa el arco o la ballesta.
-  const aiming = def.classes.includes('archer') && m.anims.some((a) => a.name === 'attack');
-  const r = drawUnitFrame(m, team, aiming ? 'attack' : 'idle', 'SW', aiming ? 1 : 0, 0, Job.None, k);
+  const attack = def.classes.includes('archer') ? m.anims.find((a) => a.name === 'attack') : undefined;
+  const ready = attack ? Math.max(0, (attack.impactFrame ?? 2) - 1) : 0;
+  const r = drawUnitFrame(m, team, attack ? 'attack' : 'idle', 'SW', ready, 0, Job.None, k);
   const headTop = Math.round(m.originY * k - HEAD_TOP * k);
   // Centro de la cabeza: los píxeles de la figura en la franja de la cara.
   let x0 = Infinity;
