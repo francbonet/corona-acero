@@ -397,7 +397,7 @@ export function renderBush(left: number): NatureImage {
 
 // ── Iconos de recursos (16×16) ────────────────────────────────────────
 
-export type ResourceIconKind = 'food' | 'meat' | 'wood' | 'stone' | 'gold' | 'pop';
+export type ResourceIconKind = 'food' | 'meat' | 'fish' | 'wood' | 'stone' | 'gold' | 'pop';
 
 const SKIN = ramp('#7a4a30', '#b97a50', '#e0a878', '#f2c9a0', '#f8dcc0');
 
@@ -425,6 +425,30 @@ const MEAT_PALETTE: Readonly<Record<string, RGB>> = {
   f: hex('#e6be95'), b: hex('#9b7959'), i: hex('#d7b992'), I: hex('#f7e6bd'),
 };
 
+/** Pez plateado con aleta dorsal y cola ahorquillada. */
+const FISH_ICON = [
+  '................',
+  '................',
+  '........oo......',
+  '.......odso.....',
+  '......osbbsooo..',
+  '.oo..osblllbbso.',
+  '.osoosblhllhllo.',
+  '.odsoslhlblhebo.',
+  '..ooslbblldllbo.',
+  '..osodlllblbbdo.',
+  '.oso..odbbddoo..',
+  '.oo....osoooo...',
+  '.......oo.......',
+  '................',
+  '................',
+  '................',
+];
+const FISH_PALETTE: Readonly<Record<string, RGB>> = {
+  o: hex('#18313f'), d: hex('#345a71'), s: hex('#4c8294'), b: hex('#71a8b5'),
+  l: hex('#a9d0ce'), h: hex('#e3efe1'), e: hex('#1d2328'),
+};
+
 /** Iconos del HUD con el mismo sombreado que los recursos del mapa. `team` colorea el de población. */
 export function renderResourceIcon(kind: ResourceIconKind, team: readonly [string, string, string] = ['#1e3a8a', '#3a5fcd', '#7a9cf0']): NatureImage {
   const c = new Canvas(16, 16, 0x1c0 + kind.length);
@@ -438,12 +462,16 @@ export function renderResourceIcon(kind: ResourceIconKind, team: readonly [strin
       c.sphere(8, 12, 3.3, NATURE_RAMPS.berry, { depth: 4 });
       break;
     case 'meat':
-      MEAT_ICON.forEach((row, y) => {
+    case 'fish': {
+      const rows = kind === 'fish' ? FISH_ICON : MEAT_ICON;
+      const palette = kind === 'fish' ? FISH_PALETTE : MEAT_PALETTE;
+      rows.forEach((row, y) => {
         for (let x = 0; x < row.length; x++) {
-          if (row[x] !== '.') c.spark(x, y, MEAT_PALETTE[row[x]]);
+          if (row[x] !== '.') c.spark(x, y, palette[row[x]]);
         }
       });
       break;
+    }
     case 'wood':
       // Dos troncos con el corte a la vista.
       c.log(4, 6, 9, 4, NATURE_RAMPS.bark, NATURE_RAMPS.wood, 0);

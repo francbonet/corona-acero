@@ -1063,30 +1063,42 @@ function sailor(look: HumanLook, pose: HumanPose, origin: Vec3, facing: number, 
   return parts.map((p) => ({ ...p, half: scale(p.half, size), group: `${group}:${p.group ?? 'head'}` }));
 }
 
-/** Barca de madera con vela, un remero en el banco de proa y un timonel a popa. */
-export function scoutBoat(phase: number, underway: boolean, sink = 0): Prim[] {
+/** Barca de madera con un remero a proa y un timonel a popa. */
+export function smallBoat(phase: number, underway: boolean, sink: number, gear: 'sail' | 'baskets' | 'net'): Prim[] {
   const planks: Prim['paint'] = (face, _a, b) => face !== '+v' && b > 0.47 ? 'wood' : undefined;
   const P = [
     { ...ell([0, 0.98, 0], [6.9, 3.65, 16.4], 'woodDark', planks), group: 'hull' },
     { ...ell([0, 2.26, 0], [6.6, 1.15, 14.8], 'wood', (face) => face === '+v' ? 'leather' : undefined), group: 'hull' },
     cyl([0, 1.64, 5.85], normalize([0, 0.54, 1]), 2.62, 0.77, 0.99, 'wood', 0.72, undefined, 'hull'),
     cyl([0, 1.78, -6.2], normalize([0, 0.72, -1]), 2.24, 0.81, 0.94, 'wood', 0.75, undefined, 'hull'),
-    cyl([0, 2.12, -0.75], UP, 11.55, 0.72, 0.73, 'woodDark', 0.77),
     box([0, 3.62, 3.86], [4.85, 0.45, 1.24], 'woodDark'),
     box([0, 3.62, -4.74], [4.13, 0.45, 1.24], 'woodDark'),
     shaped(box([-0.8, 1.58, -7.47], [0.61, 2.6, 1.19], 'woodDark'), 'rbox', 0.78),
   ];
-  const spar: Vec3 = [-3.9, 11.45, 0.05];
-  const canvas = [
-    segment(spar, normalize([1, 0.18, 0]), 7.7, 0.56, 0.56, 'woodDark'),
-    shaped(box([0, 9.02, 0], [6.62, 5.35, 0.93], 'linen', (face, a, b) => {
-      if (face !== '+w' && face !== '-w') return undefined;
-      if (Math.abs(a) < 0.22) return 'teamCloth';
-      return b < -0.7 ? 'linen-' : undefined;
-    }), 'rbox', 0.81),
-    box([0.88, 13.25, -0.72], [1.73, 0.59, 0.37], 'team'),
-  ];
-  P.push(...transformPrims(canvas, (p) => yaw(p, -47), (v) => yaw(v, -47)));
+  if (gear === 'sail') {
+    P.push(cyl([0, 2.12, -0.75], UP, 11.55, 0.72, 0.73, 'woodDark', 0.77));
+    const canvas = [
+      segment([-3.9, 11.45, 0.05], normalize([1, 0.18, 0]), 7.7, 0.56, 0.56, 'woodDark'),
+      shaped(box([0, 9.02, 0], [6.62, 5.35, 0.93], 'linen', (face, a, b) => {
+        if (face !== '+w' && face !== '-w') return undefined;
+        if (Math.abs(a) < 0.22) return 'teamCloth';
+        return b < -0.7 ? 'linen-' : undefined;
+      }), 'rbox', 0.81),
+      box([0.88, 13.25, -0.72], [1.73, 0.59, 0.37], 'team'),
+    ];
+    P.push(...transformPrims(canvas, (p) => yaw(p, -47), (v) => yaw(v, -47)));
+  } else {
+    P.push(box([0, 3.85, -0.6], [3.7, 1.65, 2.6], 'leather'));
+    P.push(box([0, 4.7, -0.6], [3.85, 0.35, 2.7], 'linen'));
+    P.push(box([0, 3.15, 6.05], [2.4, 0.72, 1.05], 'teamCloth'));
+    if (gear === 'net') {
+      const lift = 1.8 + 0.9 * Math.sin(2 * Math.PI * phase);
+      P.push(segment([1.25, 4.5, -2.35], normalize([1, -0.55, 0.18]), 4.2, 0.36, 0.36, 'linen'));
+      P.push(ell([5.2, lift, -1.65], [2.5, 1.55, 2.1], 'linen', (face, a, b) => (
+        face !== '+v' && (Math.floor(a * 5 + b * 4) + Math.floor(a * 5 - b * 4)) % 2 === 0 ? 'woodDark' : undefined
+      )));
+    }
+  }
   const sweep = underway ? Math.sin(2 * Math.PI * phase) : 0;
   P.push(cyl([-0.8, 3.68, -7.44], normalize([0.13, 0.42, 1]), 3.25, 0.49, 0.51, 'wood', 0.8));
   for (const side of [-1, 1]) {

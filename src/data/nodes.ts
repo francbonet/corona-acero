@@ -16,6 +16,7 @@ export const NodeType = {
   Deer: 8,
   /** Jabalí vivo: hay que cazarlo (y se defiende). */
   Boar: 9,
+  Fish: 10,
 } as const;
 export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 
@@ -24,7 +25,7 @@ export interface NodeDef {
   readonly resource: Resource;
   /** Cantidad inicial (las ovejas y granjas la toman de su unidad o edificio). */
   readonly amount: number;
-  /** Ritmo de recolección de un aldeano, en unidades por segundo. */
+  /** Ritmo de recolección, en unidades por segundo. */
   readonly gatherRate: number;
 }
 
@@ -39,4 +40,5 @@ export const NODE_DEFS: Readonly<Record<Exclude<NodeType, typeof NodeType.None>,
   [NodeType.Farm]: { name: 'Granja', resource: Resource.Food, amount: 250, gatherRate: 0.36 },
   [NodeType.Deer]: { name: 'Ciervo', resource: Resource.Food, amount: 130, gatherRate: 0.42 },
   [NodeType.Boar]: { name: 'Jabalí', resource: Resource.Food, amount: 320, gatherRate: 0.42 },
+  [NodeType.Fish]: { name: 'Banco de peces', resource: Resource.Food, amount: 160, gatherRate: 0.57 },
 };

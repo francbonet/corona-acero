@@ -2,7 +2,7 @@ import { BUILDING_DEFS, BUILDING_TYPE_COUNT, BuildingType } from '../data/buildi
 import type { UnitClass } from '../data/combat';
 import { NodeType } from '../data/nodes';
 import { RESOURCE_COUNT, type Resource } from '../data/resources';
-import { UNIT_DEFS, type UnitType } from '../data/units';
+import { UNIT_DEFS, UnitType } from '../data/units';
 import { FP_SHIFT } from '../engine/fixed';
 import { Comp, MoveState, Task } from '../sim/entities';
 import type { Simulation } from '../sim/simulation';
@@ -87,7 +87,7 @@ export function buildContext(sim: Simulation, player: number): AiContext {
       continue;
     }
     if ((m & Comp.Position) === 0) continue; // guarecida
-    if (m & Comp.Worker) {
+    if (e.unitType[id] === UnitType.Villager) {
       villagers.push(id);
       if (e.task[id] === Task.Build) builders.push(id);
       else if (e.task[id] === Task.Gather || e.task[id] === Task.Deliver) {

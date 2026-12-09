@@ -20,6 +20,15 @@ const TREE_RGB: [number, number, number] = [31, 61, 29];
 const GOLD_RGB: [number, number, number] = [227, 178, 60];
 const STONE_RGB: [number, number, number] = [176, 168, 152];
 const BERRY_RGB: [number, number, number] = [200, 74, 90];
+const FISH_RGB: [number, number, number] = [134, 207, 204];
+
+const NODE_RGB: Readonly<Partial<Record<NodeType, [number, number, number]>>> = {
+  [NodeType.Tree]: TREE_RGB,
+  [NodeType.Gold]: GOLD_RGB,
+  [NodeType.Stone]: STONE_RGB,
+  [NodeType.Berries]: BERRY_RGB,
+  [NodeType.Fish]: FISH_RGB,
+};
 
 function hexToRgb(hex: string): [number, number, number] {
   const v = parseInt(hex.slice(1), 16);
@@ -128,8 +137,7 @@ export class Minimap {
       let rgb = TERRAIN_RGB[sim.map.terrain[tile]] ?? TERRAIN_RGB[Terrain.Grass];
       const occ = g.occupant[tile];
       if (occ && e.has(occ, Comp.Resource) && !e.has(occ, Comp.Building)) {
-        const nt = e.nodeType[occ];
-        rgb = nt === NodeType.Tree ? TREE_RGB : nt === NodeType.Gold ? GOLD_RGB : nt === NodeType.Stone ? STONE_RGB : nt === NodeType.Berries ? BERRY_RGB : rgb;
+        rgb = NODE_RGB[e.nodeType[occ] as NodeType] ?? rgb;
       }
       const dim = revealAll || visible[tile] ? 1 : 0.55;
       data[o] = rgb[0] * dim;

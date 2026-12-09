@@ -4,11 +4,16 @@ import { Difficulty } from '../src/ai/difficulty';
 import { Faction } from '../src/data/factions';
 import { setupMatch } from '../src/game/scenario';
 import { generateMatchMap } from '../src/map/generator';
+import { Deposit } from '../src/map/terrain';
 import { Simulation } from '../src/sim/simulation';
 
 /** Partida completa IA contra IA (hasta 70 minutos de juego). Unos 15 s cada una en Node. */
 function aiGame(seed: string, a: Difficulty, b: Difficulty, factions: readonly number[]) {
   const map = generateMatchMap({ width: 96, height: 96, seed, players: 2 });
+  // Este escenario compara estrategias terrestres. La pesca tiene sus propias pruebas de partida.
+  for (let tile = 0; tile < map.deposits.length; tile++) {
+    if (map.deposits[tile] === Deposit.Fish) map.deposits[tile] = Deposit.None;
+  }
   const sim = new Simulation({ map, seed: 11, tickRate: 20 });
   setupMatch(sim, factions);
   sim.addController(new AiPlayer(sim, 1, { difficulty: a }));

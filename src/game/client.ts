@@ -4,7 +4,7 @@ import { ERA_DEFS } from '../data/eras';
 import { TECH_DEFS, type TechType } from '../data/techs';
 import { NODE_DEFS, NodeType } from '../data/nodes';
 import { type Cost, RESOURCE_NAMES, Resource, cost as makeCost } from '../data/resources';
-import { UNIT_DEFS, type UnitType } from '../data/units';
+import { UNIT_DEFS, UnitType } from '../data/units';
 import { attackOf, garrisonCapacity, isAttackable, isHostile } from '../sim/combat';
 import type { Command } from '../sim/commands';
 import type { SimEvent } from '../sim/events';
@@ -13,8 +13,8 @@ import { researchBlocker, techsAt } from '../sim/tech';
 import { Comp, MoveState, Task } from '../sim/entities';
 import type { Simulation } from '../sim/simulation';
 import { MAX_QUEUE } from '../sim/systems/production';
-import { needsBuilder } from '../sim/systems/workers';
-import { canPlaceBuilding, hasBuilt, isDropsite } from '../sim/world';
+import { canDeliverTo, canGatherFrom, isBuilder, needsBuilder } from '../sim/systems/workers';
+import { canPlaceBuilding, hasBuilt } from '../sim/world';
 import type { Feedback } from '../audio/director';
 import type { PickTarget } from './picking';
 import type { Selection } from './selection';
@@ -24,6 +24,7 @@ export const HOTKEY_CODES = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyA', 'KeyS', 'Ke
 export const HOTKEY_LABELS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'] as const;
 export const SLOT_COUNT = HOTKEY_CODES.length;
 const STOP_SLOT = 11;
+const DOCK_SLOT = 3;
 const BELL_SLOT = 10;
 const UNGARRISON_SLOT = 11;
 /** Radio (casillas) en el que el toque a rebato llama a los aldeanos. */
@@ -67,6 +68,8 @@ const STANCE_DESCRIPTIONS: Readonly<Record<Stance, string>> = {
   [Stance.StandGround]: 'Solo ataca lo que tenga al alcance; no se mueve.',
   [Stance.NoAttack]: 'No ataca por su cuenta.',
 };
+
+export type EconomyGroup = Resource | 'fishing' | 'construction' | 'idle';
 
 export type Mode =
   | { readonly kind: 'normal' }
@@ -177,9 +180,8 @@ export class GameClient {
     return this.selection.values().filter((id) => e.has(id, Comp.Unit) && e.owner[id] === this.player);
   }
 
-  workers(): number[] {
-    const e = this.sim.entities;
-    return this.ownUnits().filter((id) => e.has(id, Comp.Worker));
+  builders(): number[] {
+    return this.ownUnits().filter((id) => isBuilder(this.sim, id));
   }
 
   /** El edificio seleccionado, si la selección es un único edificio. */
@@ -203,10 +205,12 @@ export class GameClient {
       this.buildPage = 0;
     }
 
-    if (this.workers().length > 0) {
+    const hasBuilders = this.builders().length > 0;
+    if (hasBuilders) {
       if (this.buildPage === 0) {
         slots[0] = this.pageButton(0, 1, 'Edificios económicos', 'Casas, molino, campamentos, mercado, herrería, universidad, monasterio, centro de la villa, Catedral.');
         slots[1] = this.pageButton(1, 2, 'Edificios militares', 'Cuartel, galería de tiro, caballeriza, taller de asedio, murallas, puertas, torres, castillo, fundición.');
+        slots[DOCK_SLOT] = this.buildingButton(DOCK_SLOT, BuildingType.Dock);
         slots[REPAIR_SLOT] = {
           slot: REPAIR_SLOT,
           hotkey: HOTKEY_LABELS[REPAIR_SLOT],
@@ -280,7 +284,7 @@ export class GameClient {
     }
     const units = this.ownUnits();
     const fighters = units.filter((id) => attackOf(this.sim, id) !== null);
-    if (units.length > 0 && this.workers().length === 0 && fighters.length > 0) {
+    if (!hasBuilders && fighters.length > 0) {
       slots[0] = {
         slot: 0,
         hotkey: HOTKEY_LABELS[0],
@@ -431,7 +435,7 @@ export class GameClient {
   placeWall(tiles: readonly { x: number; y: number }[], keep: boolean): void {
     if (this.mode.kind !== 'place') return;
     const type = this.mode.building;
-    const workers = this.workers();
+    const workers = this.builders();
     const valid = tiles.filter((t) => this.canPlace(type, t.x, t.y));
     if (workers.length === 0 || valid.length === 0) {
       if (valid.length === 0) this.notify('No se puede construir ahí');
@@ -532,13 +536,13 @@ export class GameClient {
   place(ox: number, oy: number, keep: boolean): void {
     if (this.mode.kind !== 'place') return;
     const type = this.mode.building;
-    const workers = this.workers();
+    const workers = this.builders();
     if (workers.length === 0) {
       this.cancelPlacement();
       return;
     }
     if (!this.canPlace(type, ox, oy)) {
-      this.notify('No se puede construir ahí');
+      this.notify(type === BuildingType.Dock ? 'Busca tres por tres casillas libres en tierra, pegadas al agua navegable' : 'No se puede construir ahí');
       this.feedback.push({ kind: 'denied' });
       return;
     }
@@ -560,7 +564,7 @@ export class GameClient {
 
   /** En modo reparar: clic sobre un edificio propio dañado. Con `keep` (Shift) se encola y sigue en el modo. */
   repairAt(target: PickTarget | null, keep: boolean): RightClickResult {
-    const workers = this.workers();
+    const workers = this.builders();
     if (!keep || workers.length === 0) this.mode = { kind: 'normal' };
     if (workers.length === 0) return 'none';
     const e = this.sim.entities;
@@ -642,7 +646,7 @@ export class GameClient {
     const room = garrisonCapacity(this.sim, townCenter) - (this.sim.garrisonCount.get(townCenter) ?? 0);
     const maxD = BELL_RADIUS * 256;
     const near = this.sim.unitIds
-      .filter((id) => e.has(id, Comp.Worker | Comp.Position) && e.owner[id] === this.player)
+      .filter((id) => e.has(id, Comp.Position) && e.unitType[id] === UnitType.Villager && e.owner[id] === this.player)
       .map((id) => ({ id, d: Math.hypot(e.x[id] - e.x[townCenter], e.y[id] - e.y[townCenter]) }))
       .filter((v) => v.d <= maxD)
       .sort((a, b) => a.d - b.d || a.id - b.id)
@@ -714,9 +718,8 @@ export class GameClient {
     const P = this.player;
     const id = target.id;
     if (!e.isAlive(id)) return 'hand';
-    const workers = units.some((u) => e.has(u, Comp.Worker));
-    if (e.has(id, Comp.Building) && e.owner[id] === P) return workers && needsBuilder(this.sim, id) ? 'hammer' : 'hand';
-    if (workers && e.has(id, Comp.Resource) && e.resAmount[id] > 0) {
+    if (e.has(id, Comp.Building) && e.owner[id] === P) return units.some((u) => isBuilder(this.sim, u)) && needsBuilder(this.sim, id) ? 'hammer' : 'hand';
+    if (units.some((u) => canGatherFrom(this.sim, u, id))) {
       const t = e.nodeType[id];
       if (t === NodeType.Tree) return 'axe';
       if (t === NodeType.Gold || t === NodeType.Stone) return 'pick';
@@ -758,7 +761,7 @@ export class GameClient {
         const fighters = units.filter(
           (u) => attackOf(this.sim, u) !== null || (UNIT_DEFS[e.unitType[u] as UnitType].monk === true && target?.kind === 'unit' && e.owner[id] !== 0),
         );
-        const hunters = huntable ? workers : [];
+        const hunters = huntable ? workers.filter((u) => canGatherFrom(this.sim, u, id)) : [];
         if (hunters.length > 0) this.send({ type: 'gather', player: P, units: hunters, target: id });
         const attackers = fighters.filter((u) => !hunters.includes(u));
         if (attackers.length > 0) this.send({ type: 'attack', player: P, units: attackers, target: id });
@@ -778,25 +781,26 @@ export class GameClient {
     }
 
     if (workers.length > 0 && id && target) {
-      const isResource = e.has(id, Comp.Resource) && e.resAmount[id] > 0;
+      const gatherers = workers.filter((u) => canGatherFrom(this.sim, u, id));
+      const builders = workers.filter((u) => isBuilder(this.sim, u));
       const isOwnBuilding = e.has(id, Comp.Building) && e.owner[id] === P;
       let ordered = false;
-      if (isOwnBuilding && !e.built[id]) {
-        this.send({ type: 'construct', player: P, units: workers, target: id, queue: false });
+      if (isOwnBuilding && !e.built[id] && builders.length > 0) {
+        this.send({ type: 'construct', player: P, units: builders, target: id, queue: false });
         ordered = true;
-      } else if (isResource && (e.nodeType[id] !== NodeType.Farm || isOwnBuilding) && (e.nodeType[id] !== NodeType.Sheep || e.owner[id] === P)) {
-        this.send({ type: 'gather', player: P, units: workers, target: id });
+      } else if (gatherers.length > 0) {
+        this.send({ type: 'gather', player: P, units: gatherers, target: id });
         ordered = true;
       } else if (isOwnBuilding) {
         // Los que llevan algo que se entrega aquí, lo entregan; los demás reparan si está dañado.
-        const carrying = workers.filter((w) => e.carryAmount[w] > 0 && isDropsite(this.sim, id, P, e.carryKind[w]));
-        const rest = workers.filter((w) => !carrying.includes(w));
+        const carrying = workers.filter((w) => canDeliverTo(this.sim, w, id));
+        const rest = builders.filter((w) => !carrying.includes(w));
         if (carrying.length > 0) this.send({ type: 'deliver', player: P, units: carrying, target: id });
         if (rest.length > 0 && needsBuilder(this.sim, id)) {
           this.send({ type: 'construct', player: P, units: rest, target: id, queue: false });
           ordered = true;
         } else {
-          ordered = carrying.length > 0 && rest.length === 0;
+          ordered = carrying.length > 0;
         }
       }
       if (ordered) {
@@ -808,7 +812,49 @@ export class GameClient {
     return 'move';
   }
 
-  // ── Aldeanos ociosos ──
+  // ── Trabajadores ──
+
+  /** Tareas de las unidades propias sobre el mapa, incluidos los trayectos de ida y vuelta. */
+  economyGroups(): Record<EconomyGroup, number[]> {
+    const e = this.sim.entities;
+    const groups: Record<EconomyGroup, number[]> = {
+      [Resource.Food]: [],
+      [Resource.Wood]: [],
+      [Resource.Stone]: [],
+      [Resource.Gold]: [],
+      fishing: [],
+      construction: [],
+      idle: [],
+    };
+    for (let id = 1; id < e.highWater; id++) {
+      if (!e.has(id, Comp.Worker | Comp.Position) || e.owner[id] !== this.player) continue;
+      const task = e.task[id];
+      if (task === Task.Build) groups.construction.push(id);
+      else if (task === Task.Gather || task === Task.Deliver) {
+        if (e.unitType[id] === UnitType.FishingBoat) {
+          groups.fishing.push(id);
+          continue;
+        }
+        const node = e.homeType[id] as Exclude<NodeType, typeof NodeType.None>;
+        const resource = task === Task.Deliver && e.carryAmount[id] > 0 ? e.carryKind[id] as Resource : NODE_DEFS[node]?.resource;
+        if (resource !== undefined) groups[resource].push(id);
+      } else if (this.isIdleWorker(id)) groups.idle.push(id);
+    }
+    return groups;
+  }
+
+  /** Relee la tarea en el momento del clic por si alguna unidad ha cambiado desde el último repintado. */
+  selectEconomyGroup(group: EconomyGroup): void {
+    const ids = this.economyGroups()[group];
+    if (ids.length === 0) return;
+    this.cancelPlacement();
+    this.selection.replace(ids);
+  }
+
+  private isIdleWorker(id: number): boolean {
+    const e = this.sim.entities;
+    return e.task[id] === Task.None && e.moveState[id] === MoveState.Idle && e.attackTarget[id] === 0;
+  }
 
   idleVillagers(): number[] {
     const e = this.sim.entities;
@@ -817,10 +863,9 @@ export class GameClient {
       // Los guarecidos (sin Position) no cuentan: están a salvo, no ociosos.
       if (
         e.has(id, Comp.Worker | Comp.Position) &&
+        e.unitType[id] === UnitType.Villager &&
         e.owner[id] === this.player &&
-        e.task[id] === Task.None &&
-        e.moveState[id] === MoveState.Idle &&
-        e.attackTarget[id] === 0
+        this.isIdleWorker(id)
       ) {
         out.push(id);
       }
@@ -871,7 +916,7 @@ export class GameClient {
     return lacking.length ? `Falta ${lacking.join(' y ')}` : '';
   }
 
-  /** Qué está haciendo un aldeano, en palabras. */
+  /** Qué está haciendo el recolector. */
   describeTask(id: number): string {
     const e = this.sim.entities;
     switch (e.task[id]) {
@@ -882,7 +927,8 @@ export class GameClient {
       case Task.Build:
         return this.sim.entities.built[e.taskTarget[id]] ? 'Reparando' : 'Construyendo';
       default:
-        return e.moveState[id] === MoveState.Idle ? 'Ocioso' : 'Caminando';
+        if (e.moveState[id] === MoveState.Idle) return 'Ocioso';
+        return e.unitType[id] === UnitType.FishingBoat ? 'Navegando' : 'Caminando';
     }
   }
 
@@ -900,4 +946,5 @@ const GATHER_VERBS: Readonly<Record<number, string>> = {
   [NodeType.Stone]: 'Extrayendo piedra',
   [NodeType.Carcass]: 'Recogiendo carne',
   [NodeType.Farm]: 'Cultivando',
+  [NodeType.Fish]: 'Pescando',
 };

@@ -70,7 +70,7 @@ export function voiceOf(unitType: number): SoundName {
   const def = UNIT_DEFS[unitType as UnitType];
   if (!def) return 'click';
   if (def.pop === 0) return 'voiceAnimal';
-  if (unitType === UnitType.Villager || def.trader) return 'voiceVillager';
+  if (def.worker || def.trader) return 'voiceVillager';
   if (def.monk) return 'voiceMonk';
   if (def.classes.includes('siege')) return 'voiceSiege';
   if (def.classes.includes('cavalry')) return 'voiceRider';
@@ -81,7 +81,7 @@ export function voiceOf(unitType: number): SoundName {
 export function voiceKind(unitType: number, woman = false): VoiceKind {
   const def = UNIT_DEFS[unitType as UnitType];
   if (unitType === UnitType.Villager) return woman ? 'woman' : 'villager';
-  if (def.trader) return 'villager';
+  if (def.worker || def.trader) return 'villager';
   if (def.monk) return 'monk';
   if (def.classes.includes('siege')) return 'siege';
   if (def.classes.includes('cavalry')) return 'rider';

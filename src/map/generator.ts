@@ -1,7 +1,9 @@
 import { UnitType } from '../data/units';
 import { Rng, hashString } from '../engine/rng';
+import { placeFish } from './fishing';
 import { GameMap } from './game-map';
 import { type MatchLandscape, landscapeStarts, landscapeWater } from './landscapes';
+import { terrainRegions } from './regions';
 import { Deposit, TERRAIN_INFO, Terrain, TreeKind } from './terrain';
 
 export interface MapGenOptions {
@@ -95,6 +97,7 @@ export function generateTestMap(options: MapGenOptions): GameMap {
   placeStartResources(map, rng, cx, cy);
   placeRandomDeposits(map, rng, cx, cy);
   placeAnimals(map, rng, cx, cy);
+  placeFish(map, seed);
   return map;
 }
 
@@ -402,6 +405,7 @@ export function generateMatchMap(options: MatchMapOptions): GameMap {
     }
   }
   openForestPaths(map, starts);
+  placeFish(map, seed);
   return map;
 }
 
@@ -414,30 +418,7 @@ const walkableTerrain = (t: number) => TERRAIN_INFO[t as Terrain].walkable;
  * el A* no corta esquinas, así que dos casillas que solo se tocan por la esquina no están unidas.
  */
 export function landRegions(map: GameMap): { region: Int32Array; sizes: number[] } {
-  const w = map.width;
-  const n = w * map.height;
-  const region = new Int32Array(n);
-  const sizes = [0];
-  const stack: number[] = [];
-  for (let start = 0; start < n; start++) {
-    if (region[start] || !walkableTerrain(map.terrain[start])) continue;
-    const id = sizes.length;
-    let size = 0;
-    region[start] = id;
-    stack.push(start);
-    while (stack.length > 0) {
-      const i = stack.pop() as number;
-      size++;
-      const x = i % w;
-      for (const j of [i - w, i + w, x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1]) {
-        if (j < 0 || j >= n || region[j] || !walkableTerrain(map.terrain[j])) continue;
-        region[j] = id;
-        stack.push(j);
-      }
-    }
-    sizes.push(size);
-  }
-  return { region, sizes };
+  return terrainRegions(map.terrain, map.width, walkableTerrain);
 }
 
 /**

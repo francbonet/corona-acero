@@ -1,7 +1,7 @@
 import { BUILDING_DEFS, type BuildingType } from '../../data/buildings';
 import { NodeType } from '../../data/nodes';
-import type { UnitType } from '../../data/units';
-import { FP_ONE, fixedLength } from '../../engine/fixed';
+import { isNavalUnit, type UnitType } from '../../data/units';
+import { FP_ONE, FP_SHIFT, fixedLength } from '../../engine/fixed';
 import { Comp, MoveState, Task } from '../entities';
 import type { Simulation } from '../simulation';
 import {
@@ -17,8 +17,7 @@ import {
 import { stopUnit } from './movement';
 
 /**
- * Tareas de los aldeanos: recolectar → cargar → entregar → volver, y construir o reparar.
- * Cada tick decide si la unidad tiene que andar hacia su objetivo o ya puede trabajar.
+ * Aldeanos y barcas recolectan, descargan y vuelven a su fuente. Los aldeanos también construyen y reparan.
  */
 
 const WORKER = Comp.Position | Comp.Mover | Comp.Worker;
@@ -168,18 +167,40 @@ function carryCapacity(sim: Simulation, id: number): number {
   return sim.stats.carry(sim.entities.owner[id], sim.entities.unitType[id] as UnitType);
 }
 
-/** ¿Puede este aldeano recolectar de `node` ahora mismo? */
-function isGatherable(sim: Simulation, id: number, node: number): boolean {
+export function isBuilder(sim: Simulation, id: number): boolean {
+  return sim.entities.has(id, Comp.Worker) && !isNavalUnit(sim.entities.unitType[id]);
+}
+
+/** ¿Es una fuente válida para este recolector? */
+export function canGatherFrom(sim: Simulation, id: number, node: number): boolean {
   const e = sim.entities;
-  if (!e.has(node, Comp.Resource) || e.resAmount[node] <= 0) return false;
+  if (!e.has(id, Comp.Worker) || !e.has(node, Comp.Resource) || e.resAmount[node] <= 0) return false;
   const type = e.nodeType[node];
-  if (type === NodeType.Farm) {
-    if (!e.built[node] || e.owner[node] !== e.owner[id]) return false;
-    const farmer = e.occupant[node];
-    return farmer === 0 || farmer === id || !isFarming(sim, farmer, node);
+  if (isNavalUnit(e.unitType[id])) {
+    if (type !== NodeType.Fish) return false;
+    const basin = sim.grid.waterRegionAt(e.x[id] >> FP_SHIFT, e.y[id] >> FP_SHIFT);
+    return basin !== 0 && basin === sim.grid.waterRegionAt(e.tileX[node], e.tileY[node]);
   }
+  if (type === NodeType.Fish) return false;
+  if (type === NodeType.Farm) return e.built[node] === 1 && e.owner[node] === e.owner[id];
   if (type === NodeType.Sheep) return e.owner[node] === e.owner[id] || e.owner[node] === 0;
   return true;
+}
+
+function isGatherable(sim: Simulation, id: number, node: number): boolean {
+  if (!canGatherFrom(sim, id, node)) return false;
+  const e = sim.entities;
+  if (e.nodeType[node] !== NodeType.Farm) return true;
+  const farmer = e.occupant[node];
+  return farmer === 0 || farmer === id || !isFarming(sim, farmer, node);
+}
+
+export function canDeliverTo(sim: Simulation, id: number, site: number): boolean {
+  const e = sim.entities;
+  if (e.carryAmount[id] <= 0) return false;
+  const naval = isNavalUnit(e.unitType[id]);
+  return isDropsite(sim, site, e.owner[id], e.carryKind[id], naval)
+    && (!naval || workTile(sim, site, e.x[id], e.y[id], id, false) >= 0);
 }
 
 function isFarming(sim: Simulation, worker: number, farm: number): boolean {
@@ -344,9 +365,10 @@ function deliverStep(sim: Simulation, id: number): void {
   }
   const owner = e.owner[id];
   const kind = e.carryKind[id];
+  const naval = isNavalUnit(e.unitType[id]);
   let site = e.taskTarget[id];
-  if (!isDropsite(sim, site, owner, kind)) {
-    site = nearestDropsite(sim, owner, kind, e.x[id], e.y[id]);
+  if (!isDropsite(sim, site, owner, kind, naval)) {
+    site = nearestDropsite(sim, owner, kind, e.x[id], e.y[id], 0, naval);
     if (!site) {
       clearTask(sim, id); // nada donde entregar: espera con la carga
       return;
@@ -357,7 +379,7 @@ function deliverStep(sim: Simulation, id: number): void {
   }
   const r = reach(sim, id, site);
   if (r === 'failed') {
-    const other = nearestDropsite(sim, owner, kind, e.x[id], e.y[id], site);
+    const other = nearestDropsite(sim, owner, kind, e.x[id], e.y[id], site, naval);
     if (other) setDeliverTarget(sim, id, other);
     else clearTask(sim, id);
     return;

@@ -1,7 +1,7 @@
 import { BUILDING_DEFS, BuildingType } from '../data/buildings';
 import { NODE_DEFS, NodeType } from '../data/nodes';
 import { Resource } from '../data/resources';
-import { UNIT_DEFS, UnitType } from '../data/units';
+import { UNIT_DEFS, UnitType, isNavalUnit } from '../data/units';
 import { FP_ONE, FP_SHIFT, fixedLength, tileCenterFixed, toFixed } from '../engine/fixed';
 import { TECH_DEFS } from '../data/techs';
 import { Comp, MoveState, Task } from './entities';
@@ -48,7 +48,7 @@ export function spawnUnit(sim: Simulation, type: UnitType, owner: number, x: num
   return id;
 }
 
-/** Fuente fija de una casilla (árbol, bayas, mina): ocupa y bloquea su casilla. */
+/** Fuente fija de una casilla. Los bancos de peces se pueden atravesar. */
 export function createNode(sim: Simulation, type: NodeType, tx: number, ty: number, variant = 0): number {
   if (type === NodeType.None) throw new Error('Tipo de fuente no válido');
   const def = NODE_DEFS[type];
@@ -63,7 +63,7 @@ export function createNode(sim: Simulation, type: NodeType, tx: number, ty: numb
   e.resKind[id] = def.resource;
   e.resAmount[id] = def.amount;
   e.variant[id] = variant;
-  sim.grid.occupy(tx, ty, 1, id, true);
+  sim.grid.occupy(tx, ty, 1, id, type !== NodeType.Fish);
   return id;
 }
 
@@ -215,7 +215,9 @@ export function workTile(sim: Simulation, target: number, x: number, y: number, 
   const s = e.size[target];
   const x0 = e.tileX[target];
   const y0 = e.tileY[target];
-  const inside = walkableFootprint(sim, target);
+  const inside = e.nodeType[target] === NodeType.Fish || walkableFootprint(sim, target);
+  const naval = self !== 0 && isNavalUnit(e.unitType[self]);
+  const basin = naval ? grid.waterRegionAt(x >> FP_SHIFT, y >> FP_SHIFT) : 0;
   // Cuántas unidades hay (o van) en cada casilla del contorno.
   const w = s + 2;
   const crowd = new Uint8Array(w * w);
@@ -234,7 +236,9 @@ export function workTile(sim: Simulation, target: number, x: number, y: number, 
   for (let ty = y0 - 1; ty <= y0 + s; ty++) {
     for (let tx = x0 - 1; tx <= x0 + s; tx++) {
       const isInside = tx >= x0 && tx < x0 + s && ty >= y0 && ty < y0 + s;
-      if (isInside !== inside || !grid.passable(tx, ty)) continue;
+      if (isInside !== inside || !grid.passableFor(tx, ty, -1, naval)) continue;
+      if (naval && grid.waterRegionAt(tx, ty) !== basin) continue;
+      if (naval && !inside && (tx < x0 || tx >= x0 + s) && (ty < y0 || ty >= y0 + s)) continue;
       const dx = tileCenterFixed(tx) - x;
       const dy = tileCenterFixed(ty) - y;
       // Cada unidad que ya ocupa la casilla la aleja como una casilla y media.
@@ -273,19 +277,23 @@ export function approachTarget(sim: Simulation, id: number, target: number): boo
 // ── Consultas ───────────────────────────────────────────────────────────
 
 /** Edificio terminado del jugador que acepta el recurso. */
-export function isDropsite(sim: Simulation, id: number, owner: number, resource: number): boolean {
+export function isDropsite(sim: Simulation, id: number, owner: number, resource: number, naval = false): boolean {
   const e = sim.entities;
   if (!e.has(id, Comp.Building) || e.owner[id] !== owner || !e.built[id]) return false;
-  return (BUILDING_DEFS[e.buildingType[id] as BuildingType].dropsite as readonly number[]).includes(resource);
+  const type = e.buildingType[id] as BuildingType;
+  return (type === BuildingType.Dock) === naval && (BUILDING_DEFS[type].dropsite as readonly number[]).includes(resource);
 }
 
 /** Punto de entrega más cercano para el recurso, o 0. */
-export function nearestDropsite(sim: Simulation, owner: number, resource: number, x: number, y: number, exclude = 0): number {
+export function nearestDropsite(sim: Simulation, owner: number, resource: number, x: number, y: number, exclude = 0, naval = false): number {
   const e = sim.entities;
+  const grid = sim.grid;
+  const basin = naval ? grid.waterRegionAt(x >> FP_SHIFT, y >> FP_SHIFT) : 0;
   let best = 0;
   let bestD = Infinity;
   for (let id = 1; id < e.highWater; id++) {
-    if (id === exclude || !isDropsite(sim, id, owner, resource)) continue;
+    if (id === exclude || !isDropsite(sim, id, owner, resource, naval)) continue;
+    if (naval && !dockWaterTiles(sim, e.tileX[id], e.tileY[id]).some((tile) => grid.waterRegionAt(tile % grid.width, Math.floor(tile / grid.width)) === basin)) continue;
     const d = distanceToTarget(sim, id, x, y);
     if (d < bestD) {
       bestD = d;
@@ -310,7 +318,24 @@ export function canPlaceBuilding(sim: Simulation, type: BuildingType, ox: number
   for (let y = oy; y < oy + size; y++) {
     for (let x = ox; x < ox + size; x++) if (!sim.grid.buildable(x, y)) return false;
   }
-  return true;
+  return type !== BuildingType.Dock || dockWaterTiles(sim, ox, oy).length > 0;
+}
+
+/** Casillas navegables que comparten un lado con el embarcadero. */
+export function dockWaterTiles(sim: Simulation, ox: number, oy: number): number[] {
+  const grid = sim.grid;
+  const size = BUILDING_DEFS[BuildingType.Dock].size;
+  const tiles: number[] = [];
+  const add = (x: number, y: number) => {
+    if (grid.passableFor(x, y, -1, true)) tiles.push(y * grid.width + x);
+  };
+  for (let i = 0; i < size; i++) {
+    add(ox + i, oy - 1);
+    add(ox - 1, oy + i);
+    add(ox + size, oy + i);
+    add(ox + i, oy + size);
+  }
+  return tiles;
 }
 
 /**
@@ -345,6 +370,7 @@ export function indexEntities(sim: Simulation): void {
 
 /** Recursos que acepta un tipo de punto de entrega, como lista de tipos de fuente. */
 export function nodeTypesForDropsite(type: BuildingType): number[] {
+  if (type === BuildingType.Dock) return [NodeType.Fish];
   const out: number[] = [];
   for (const r of BUILDING_DEFS[type].dropsite) {
     if (r === Resource.Wood) out.push(NodeType.Tree);

@@ -4,10 +4,60 @@ import { NodeType } from '../src/data/nodes';
 import { Resource } from '../src/data/resources';
 import { UNIT_DEFS, UnitType } from '../src/data/units';
 import { tileCenterFixed } from '../src/engine/fixed';
-import { Comp, Task } from '../src/sim/entities';
+import { GameClient } from '../src/game/client';
+import { Selection } from '../src/game/selection';
+import { Comp, MoveState, Task } from '../src/sim/entities';
+import { buildSnapshot } from '../src/ui/hud-model';
 import { TICK_RATE, at, economyWorld, run, runUntil, villagerAt } from './helpers/world';
 
 const P = 1;
+
+describe('panel de economía', () => {
+  it('agrupa y selecciona recolectores propios según su tarea actual', () => {
+    const { sim } = economyWorld();
+    const e = sim.entities;
+    const farmer = villagerAt(sim, 8, 8);
+    const lumberjack = villagerAt(sim, 9, 8);
+    const builder = villagerAt(sim, 10, 8);
+    const idle = villagerAt(sim, 11, 8);
+    const walking = villagerAt(sim, 12, 8);
+    const sheltered = villagerAt(sim, 13, 8);
+    const enemy = villagerAt(sim, 14, 8, 2);
+    const boat = sim.spawnUnit(UnitType.FishingBoat, P, tileCenterFixed(16), tileCenterFixed(8));
+    const idleBoat = sim.spawnUnit(UnitType.FishingBoat, P, tileCenterFixed(17), tileCenterFixed(8));
+    e.task[farmer] = Task.Gather;
+    e.homeType[farmer] = NodeType.Farm;
+    e.task[lumberjack] = Task.Deliver;
+    e.homeType[lumberjack] = NodeType.Gold;
+    e.carryKind[lumberjack] = Resource.Wood;
+    e.carryAmount[lumberjack] = 4;
+    e.task[builder] = Task.Build;
+    e.task[boat] = Task.Deliver;
+    e.carryAmount[boat] = 18;
+    e.moveState[walking] = MoveState.Moving;
+    e.mask[sheltered] &= ~Comp.Position;
+    e.task[enemy] = Task.Gather;
+    e.homeType[enemy] = NodeType.Tree;
+    const selection = new Selection();
+    const client = new GameClient(sim, selection, P, () => {}, () => 0);
+    const icons = { resource: () => '', of: () => '' } as unknown as Parameters<typeof buildSnapshot>[1];
+
+    expect(buildSnapshot(client, icons).economy).toBeNull();
+    const panel = buildSnapshot(client, icons, undefined, { economyOpen: true });
+    expect(panel.economy?.map(({ group, count }) => [group, count])).toEqual([
+      [Resource.Food, 1], ['fishing', 1], [Resource.Wood, 1], [Resource.Stone, 0], [Resource.Gold, 0], ['construction', 1], ['idle', 2],
+    ]);
+    expect(panel.idle).toBe(1);
+
+    client.selectEconomyGroup('fishing');
+    expect(selection.values()).toEqual([boat]);
+    client.selectEconomyGroup('idle');
+    expect(selection.values()).toEqual([idle, idleBoat]);
+    e.task[lumberjack] = Task.None;
+    client.selectEconomyGroup(Resource.Wood);
+    expect(selection.values()).toEqual([idle, idleBoat]);
+  });
+});
 
 describe('recolección', () => {
   it('tala, carga 12 de madera, la entrega en el centro de la villa y vuelve al árbol', () => {

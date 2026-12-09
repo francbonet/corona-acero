@@ -37,7 +37,23 @@ export const NODE_COLORS: Readonly<Record<string, string>> = {
   G: '#3a2a20',
   // fuego
   f: '#ece6d6',
+  // Peces y reflejos en el agua.
+  m: '#234d65',
+  M: '#6baeba',
+  i: '#cde9d9',
 };
+
+export const FISH_SCHOOL = [
+  '......MMM............',
+  '...mMiiMM............',
+  '..mMMM.mM...MM.......',
+  '......m....MiiMm.....',
+  '..........MMmMMmm....',
+  '....MM....m..........',
+  '..MiiMMm......MMMM...',
+  '...MmMM.......m......',
+  '......m..............',
+];
 
 export const CARCASS = [
   '....WWWWWW......',

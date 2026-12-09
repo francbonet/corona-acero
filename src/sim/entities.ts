@@ -9,10 +9,10 @@ export const Comp = {
   /** Unidad (seleccionable en grupo, se separa de las demás). */
   Unit: 1 << 1,
   Mover: 1 << 2,
-  /** Fuente de recursos: árbol, mina, arbusto, oveja, granja. */
+  /** Fuente de recursos: árbol, mina, arbusto, oveja, granja o banco de peces. */
   Resource: 1 << 3,
   Building: 1 << 4,
-  /** Recolecta y construye (aldeanos). */
+  /** Recolecta (aldeanos y barcas). Los aldeanos también construyen. */
   Worker: 1 << 5,
   /** Entrena unidades. */
   Producer: 1 << 6,
@@ -41,7 +41,7 @@ export const Order = {
 } as const;
 export type Order = (typeof Order)[keyof typeof Order];
 
-/** Tarea de un aldeano. */
+/** Tarea de un recolector. */
 export const Task = {
   None: 0,
   Gather: 1,
@@ -90,6 +90,10 @@ export class Entities {
   readonly path: (Int32Array | null)[];
   readonly pathIndex: Uint16Array;
   readonly stuckTicks: Uint16Array;
+  /** Distancia al punto de paso al empezar a esquivar una unidad (0 si va por la ruta normal). */
+  readonly avoidanceDistance: Int32Array;
+  /** Ticks consecutivos de contacto con una unidad que viene de frente. */
+  readonly headOnTicks: Uint8Array;
   readonly repaths: Uint8Array;
   /** Velocidad máxima mientras marcha en formación (la del más lento del grupo); 0 = la suya. */
   readonly speedCap: Int32Array;
@@ -213,6 +217,8 @@ export class Entities {
     this.path = list<Int32Array>();
     this.pathIndex = u16();
     this.stuckTicks = u16();
+    this.avoidanceDistance = i32();
+    this.headOnTicks = u8();
     this.repaths = u8();
     this.speedCap = i32();
     this.task = u8();

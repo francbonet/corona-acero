@@ -347,6 +347,8 @@ const ICONS = {
   statGarrison: ['...kkk...', '..kpppk..', '..kpppk..', '...kkk...', '.kkSSSkk.', 'kSSSSSSSk', 'kSkSSSkSk', 'kSkSSSkSk', '.k.kkk.k.'],
   /** Cabeza de aldeano con sombrero de paja: ociosos. */
   idle: ['..kkkkk..', '.kgggggk.', 'kGGGGGGGk', '.kkpppkk.', '..kpkpk..', '..kpppk..', '...kkk...', '..kGgGk..', '.kGgggGk.'],
+  /** Ábaco: asignación de trabajadores. */
+  economy: ['.kkkkkkk.', 'kwpppppwk', 'kwgGpgGwk', 'kwpppppwk', 'kwpgGppwk', 'kwpppppwk', 'kwgGgGpwk', 'kwwwwwwwk', '.kkkkkkk.'],
 } as const;
 
 function iconUrl(rows: readonly string[]): string {
@@ -382,6 +384,7 @@ export function applySkin(root: HTMLElement): Skin {
     '--icon-menu': `url(${iconUrl(ICONS.menu)})`,
     '--icon-sound': `url(${iconUrl(ICONS.sound)})`,
     '--icon-idle': `url(${iconUrl(ICONS.idle)})`,
+    '--icon-economy': `url(${iconUrl(ICONS.economy)})`,
     '--stat-attack': `url(${iconUrl(ICONS.statAttack)})`,
     '--stat-range': `url(${iconUrl(ICONS.statRange)})`,
     '--stat-armor': `url(${iconUrl(ICONS.statArmor)})`,

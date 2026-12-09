@@ -29,6 +29,10 @@ Abre http://localhost:5173. Sale la pantalla de título. Desde ella:
 
 En partida, el botón *Menú* de la barra de arriba (o F10, o Esc si no hay nada seleccionado) pausa el juego. Desde ahí se guarda, se carga, se cambian las opciones o se sale al menú. Las partidas se guardan en el navegador (IndexedDB), con un autoguardado cada 5 minutos.
 
+Para pescar, selecciona un aldeano y pulsa **R** para construir un embarcadero en tierra pegado a la orilla. Entrena barcas y haz clic derecho en un banco de peces. Las barcas descargan comida en un embarcadero propio y vuelven a pescar. Puedes fijar el punto de reunión del embarcadero en un banco para que las nuevas barcas empiecen a pescar al salir.
+
+El botón **Economía**, en la barra superior de recursos, muestra los trabajadores asignados a cada tarea. Pulsa una fila para seleccionar a sus aldeanos o barcas. **Esc** cierra el panel.
+
 La galería de unidades está en http://localhost:5173/galeria.html: todas las figuras con sus animaciones, direcciones y colores.
 
 Con parámetros en la URL la partida empieza directamente, sin pasar por el menú (útil para probar y para compartir un mapa):

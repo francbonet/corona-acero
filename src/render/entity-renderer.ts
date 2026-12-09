@@ -286,7 +286,8 @@ export class EntityRenderer {
         out.push(this.buildingTarget(id));
       } else {
         const tree = e.nodeType[id] === NodeType.Tree;
-        out.push({ id, kind: 'node', x: this.renderX[id], y: this.renderY[id], halfW: tree ? 10 : 9, height: tree ? 40 : 10 });
+        const halfW = e.nodeType[id] === NodeType.Fish ? 11 : tree ? 10 : 9;
+        out.push({ id, kind: 'node', x: this.renderX[id], y: this.renderY[id], halfW, height: tree ? 40 : 10 });
       }
     }
     return out;
@@ -505,7 +506,7 @@ export class EntityRenderer {
         const node = e.homeType[id];
         if (node === NodeType.Tree) return timed('chop');
         if (node === NodeType.Gold || node === NodeType.Stone) return timed('mine');
-        if (node === NodeType.Farm || node === NodeType.Berries) return timed('farm');
+        if (node === NodeType.Farm || node === NodeType.Berries || node === NodeType.Fish) return timed('farm');
         return timed('build');
       }
       const attack = spec('attack');
@@ -682,6 +683,9 @@ export class EntityRenderer {
         art = this.art.nodes.bush(l);
         break;
       }
+      case NodeType.Fish:
+        art = this.art.nodes.fish;
+        break;
       case NodeType.Gold:
       case NodeType.Stone: {
         const l = level(left(NODE_DEFS[type].amount));

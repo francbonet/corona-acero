@@ -65,7 +65,7 @@ Avanzar de era lleva tiempo y se investiga en el Centro de la villa.
 | Granja | 3×3 | I | Fuente de comida |
 | Aserradero | 2×2 | I | Entrega de madera y tecnologías de tala |
 | Campamento minero | 2×2 | I | Entrega de piedra y oro, tecnologías de minería |
-| Muelle | 3×3 | I | Barcas pesqueras (naval completo en la expansión) |
+| Embarcadero | 3×3 | I | Se coloca en tierra junto a agua navegable. Bota barcas pesqueras y recibe su comida. |
 | Cuartel | 3×3 | I | Infantería |
 | Empalizada | 1×1 | I | Muro barato de madera |
 | Galería de tiro | 3×3 | II | Unidades a distancia |

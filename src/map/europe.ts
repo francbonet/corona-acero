@@ -1,6 +1,7 @@
 import { Faction } from '../data/factions';
 import { UnitType } from '../data/units';
 import { Rng, hashString } from '../engine/rng';
+import { placeFish } from './fishing';
 import { GameMap } from './game-map';
 import { DIRECTIONS, START_CLEAR_RADIUS, fractalNoise, freeLand, nearestFree, openForestPaths, placeCluster } from './generator';
 import { Deposit, TERRAIN_INFO, Terrain, TreeKind } from './terrain';
@@ -354,6 +355,7 @@ export function generateEuropeMap(options: EuropeMapOptions): GameMap {
   }
   // Que los bosques (el de la orilla del vado, los Pirineos…) y los yacimientos no dejen a nadie aislado.
   openForestPaths(map, starts);
+  placeFish(map, seed);
   return map;
 }
 

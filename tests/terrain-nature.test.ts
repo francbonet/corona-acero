@@ -121,8 +121,8 @@ describe('recursos', () => {
 });
 
 describe('iconos de recursos', () => {
-  it('seis iconos de 16×16 distintos; el de población lleva el color del equipo', () => {
-    const kinds = ['food', 'meat', 'wood', 'stone', 'gold', 'pop'] as const;
+  it('los iconos de recurso son distintos y el de población lleva el color del equipo', () => {
+    const kinds = ['food', 'meat', 'fish', 'wood', 'stone', 'gold', 'pop'] as const;
     const imgs = kinds.map((k) => renderResourceIcon(k));
     for (const img of imgs) {
       expect(img.width).toBe(16);
@@ -133,9 +133,10 @@ describe('iconos de recursos', () => {
     expect(renderResourceIcon('pop', ['#7a1f1f', '#c0392b', '#e8735f']).rgba).not.toEqual(renderResourceIcon('pop').rgba);
   });
 
-  it('la ficha de carne usa su icono y sigue contando como comida', () => {
+  it('las fichas de carne y pescado llevan su propio icono de comida', () => {
     const { sim } = economyWorld({ berries: [[16, 16]] });
     const meat = createNode(sim, NodeType.Carcass, 20, 20);
+    const fish = createNode(sim, NodeType.Fish, 19, 20);
     const berries = sim.grid.occupantAt(16, 16);
     const selection = new Selection();
     const client = new GameClient(sim, selection, 1, (c) => sim.schedule(c), () => 0);
@@ -144,6 +145,8 @@ describe('iconos de recursos', () => {
     const snapshot = buildSnapshot(client, icons);
     expect(snapshot.selection).toMatchObject({ title: 'Carne', icon: 'meat', lines: [`Comida: ${sim.entities.resAmount[meat]}`] });
     expect(snapshot.resources[Resource.Food].icon).toBe(String(Resource.Food));
+    selection.replace([fish]);
+    expect(buildSnapshot(client, icons).selection).toMatchObject({ title: 'Banco de peces', icon: 'fish', lines: [`Comida: ${sim.entities.resAmount[fish]}`] });
     selection.replace([berries]);
     expect(buildSnapshot(client, icons).selection?.icon).toBe(String(Resource.Food));
   });

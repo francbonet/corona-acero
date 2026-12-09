@@ -225,6 +225,7 @@ export class Simulation {
       if (e.mask[id] === 0) continue;
       h.add(id).add(e.generation[id]).add(e.mask[id]).add(e.x[id]).add(e.y[id]).add(e.owner[id]).add(e.hp[id]);
       h.add(e.moveState[id]).add(e.goalX[id]).add(e.goalY[id]).add(e.pathIndex[id]);
+      h.add(e.avoidanceDistance[id]).add(e.headOnTicks[id]);
       h.add(e.task[id]).add(e.taskTarget[id]).add(e.carryAmount[id]).add(e.resAmount[id]);
       h.add(e.buildProgress[id]).add(e.trainProgress[id]).add(e.queue[id]?.length ?? 0);
       h.add(e.attackTarget[id]).add(e.attackCooldown[id]).add(e.order[id]).add(e.garrisonedIn[id]).add(e.stance[id]);
@@ -236,6 +237,7 @@ export class Simulation {
   /** Árboles y yacimientos del mapa → entidades, en orden de casilla (determinista). */
   private spawnMapNodes(): void {
     const map = this.map;
+    const fish: [number, number][] = [];
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
         const tree = map.treeAt(x, y);
@@ -247,9 +249,12 @@ export class Simulation {
         if (deposit === Deposit.Berries) createNode(this, NodeType.Berries, x, y);
         else if (deposit === Deposit.Gold) createNode(this, NodeType.Gold, x, y);
         else if (deposit === Deposit.Stone) createNode(this, NodeType.Stone, x, y);
+        else if (deposit === Deposit.Fish) fish.push([x, y]);
       }
     }
     for (const a of map.animals) spawnUnit(this, a.type as UnitType, 0, tileCenterFixed(a.x), tileCenterFixed(a.y));
+    // Los bancos nuevos conservan los ids de los recursos y animales terrestres.
+    for (const [x, y] of fish) createNode(this, NodeType.Fish, x, y);
   }
 }
 

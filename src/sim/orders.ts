@@ -2,7 +2,6 @@ import { BUILDING_DEFS, BuildingType } from '../data/buildings';
 import { ERA_DEFS } from '../data/eras';
 import { Resource } from '../data/resources';
 import { TECH_COUNT, TECH_DEFS, type TechType } from '../data/techs';
-import { NodeType } from '../data/nodes';
 import { UNIT_DEFS, isNavalUnit, type UnitType } from '../data/units';
 import { FP_ONE, fixedToTile, tileCenterFixed } from '../engine/fixed';
 import type { Command } from './commands';
@@ -15,8 +14,8 @@ import type { Simulation } from './simulation';
 import { stopUnit } from './systems/movement';
 import { MAX_QUEUE } from './systems/production';
 import { TECH_BASE, isTechItem, researchBlocker } from './tech';
-import { clearTask, needsBuilder, setBuildTarget, setDeliverTarget, setGatherTarget } from './systems/workers';
-import { buildTotal, canPlaceBuilding, createBuilding, hasBuilt, isDropsite, removeEntity } from './world';
+import { canDeliverTo, canGatherFrom, clearTask, isBuilder, needsBuilder, setBuildTarget, setDeliverTarget, setGatherTarget } from './systems/workers';
+import { buildTotal, canPlaceBuilding, createBuilding, hasBuilt, removeEntity } from './world';
 
 /**
  * Aplica una orden. Toda orden se valida aquí (que las unidades sean del jugador, que pueda pagar…):
@@ -263,12 +262,9 @@ function moveToSlots(sim: Simulation, ids: readonly number[], x: number, y: numb
 }
 
 function gather(sim: Simulation, player: number, units: readonly number[], target: number): void {
-  const e = sim.entities;
-  if (!Number.isInteger(target) || !e.has(target, Comp.Resource) || e.resAmount[target] <= 0) return;
-  const type = e.nodeType[target];
-  if (type === NodeType.Farm && (!isOwnBuilding(sim, player, target) || !e.built[target])) return;
-  if (type === NodeType.Sheep && e.owner[target] !== player && e.owner[target] !== 0) return;
+  if (!Number.isInteger(target)) return;
   for (const id of owned(sim, player, units, Comp.Worker)) {
+    if (!canGatherFrom(sim, id, target)) continue;
     resetOrder(sim, id, Order.None);
     setGatherTarget(sim, id, target);
   }
@@ -277,7 +273,7 @@ function gather(sim: Simulation, player: number, units: readonly number[], targe
 function deliver(sim: Simulation, player: number, units: readonly number[], target: number): void {
   const e = sim.entities;
   for (const id of owned(sim, player, units, Comp.Worker)) {
-    if (e.carryAmount[id] > 0 && isDropsite(sim, target, player, e.carryKind[id])) {
+    if (canDeliverTo(sim, id, target)) {
       e.order[id] = Order.None;
       e.attackTarget[id] = 0;
       setDeliverTarget(sim, id, target);
@@ -297,7 +293,7 @@ function build(
   const type = rawType as BuildingType;
   const def = BUILDING_DEFS[type];
   if (!def || !Number.isInteger(tileX) || !Number.isInteger(tileY)) return;
-  const workers = owned(sim, player, units, Comp.Worker);
+  const workers = owned(sim, player, units, Comp.Worker).filter((id) => isBuilder(sim, id));
   if (workers.length === 0) return;
   if (sim.players.era[player] < (def.era ?? 0)) return;
   if (def.requires !== undefined && !hasBuilt(sim, player, def.requires)) return;
@@ -314,6 +310,7 @@ function build(
 function construct(sim: Simulation, player: number, units: readonly number[], target: number, queue: boolean): void {
   if (!isOwnBuilding(sim, player, target) || !needsBuilder(sim, target)) return;
   for (const id of owned(sim, player, units, Comp.Worker)) {
+    if (!isBuilder(sim, id)) continue;
     if (!queue) resetOrder(sim, id, Order.None);
     setBuildTarget(sim, id, target, queue);
   }

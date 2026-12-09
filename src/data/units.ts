@@ -40,9 +40,10 @@ export const UnitType = {
   Besteiro: 31,
   Schiltron: 32,
   ScoutBoat: 33,
+  FishingBoat: 34,
 } as const;
 export type UnitType = (typeof UnitType)[keyof typeof UnitType];
-export const UNIT_TYPE_COUNT = 34;
+export const UNIT_TYPE_COUNT = 35;
 
 export interface UnitDef {
   /** Identificador estable en los datos. */
@@ -68,7 +69,7 @@ export interface UnitDef {
   /** Radio de visión en casillas. */
   readonly los: number;
   readonly stance: Stance;
-  /** Puede recolectar y construir. */
+  /** Puede recolectar. Los trabajadores terrestres también pueden construir. */
   readonly worker?: boolean;
   /** Carga máxima de recursos. */
   readonly carry?: number;
@@ -676,6 +677,23 @@ export const UNIT_DEFS: Readonly<Record<UnitType, UnitDef>> = {
     armor: { melee: 0, pierce: 2 },
     los: 7,
     stance: Stance.NoAttack,
+  },
+  [UnitType.FishingBoat]: {
+    key: 'barca_pesquera',
+    name: 'Barca pesquera',
+    description: 'Pesca en los bancos y descarga la comida en un embarcadero propio.',
+    speed: 1.35,
+    radius: 0.37,
+    hp: 55,
+    cost: cost({ wood: 70 }),
+    trainTime: 25,
+    pop: 1,
+    classes: ['naval'],
+    armor: { melee: 0, pierce: 1 },
+    los: 5,
+    stance: Stance.NoAttack,
+    worker: true,
+    carry: 18,
   },
 };
 

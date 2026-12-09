@@ -1,12 +1,13 @@
-import { UNIT_DEFS, type UnitType } from '../../data/units';
+import { NodeType } from '../../data/nodes';
+import { UNIT_DEFS, isNavalUnit, type UnitType } from '../../data/units';
 import { FP_SHIFT, tileCenterFixed } from '../../engine/fixed';
 import type { TechType } from '../../data/techs';
 import { Comp, Task } from '../entities';
 import { TECH_BASE, completeResearch, isTechItem, researchTicks } from '../tech';
 import { nearestPassableTiles } from '../slots';
 import type { Simulation } from '../simulation';
-import { spawnUnit } from '../world';
-import { setBuildTarget, setGatherTarget } from './workers';
+import { dockWaterTiles, spawnUnit } from '../world';
+import { canGatherFrom, isBuilder, setBuildTarget, setGatherTarget } from './workers';
 
 const PRODUCER = Comp.Building | Comp.Producer;
 /** Unidades como máximo en la cola de un edificio. */
@@ -45,55 +46,64 @@ export function runProduction(sim: Simulation): void {
       e.trainStarted[id] = 1;
       sim.players.popUsed[owner] += pop;
     }
-    e.trainProgress[id]++;
-    if (e.trainProgress[id] < trainTicks(sim, type)) continue;
+    const total = trainTicks(sim, type);
+    if (e.trainProgress[id] < total) e.trainProgress[id]++;
+    if (e.trainProgress[id] < total || !spawnFromBuilding(sim, id, type)) continue;
     queue.shift();
     e.trainProgress[id] = 0;
     e.trainStarted[id] = 0;
-    spawnFromBuilding(sim, id, type);
   }
 }
 
 /** Saca la unidad por el lado del edificio más cercano al punto de reunión y la manda allí. */
-function spawnFromBuilding(sim: Simulation, building: number, type: UnitType): void {
+function spawnFromBuilding(sim: Simulation, building: number, type: UnitType): boolean {
   const e = sim.entities;
   const grid = sim.grid;
   const size = e.size[building];
   const cx = e.tileX[building] + (size >> 1);
   const cy = e.tileY[building] + (size >> 1);
-  const exits = nearestPassableTiles(grid, cx, cy, 16);
-  if (exits.length === 0) return;
+  const naval = isNavalUnit(type);
+  const exits = naval ? dockWaterTiles(sim, e.tileX[building], e.tileY[building]) : nearestPassableTiles(grid, cx, cy, 16);
+  if (exits.length === 0) return !naval;
+  const target = e.rallyTarget[building];
   let exit = exits[0];
+  let rallyReachable = true;
   if (e.hasRally[building]) {
-    const rx = e.rallyX[building] >> FP_SHIFT;
-    const ry = e.rallyY[building] >> FP_SHIFT;
+    const fish = naval && e.has(target, Comp.Resource) && e.nodeType[target] === NodeType.Fish;
+    const rx = (fish ? e.x[target] : e.rallyX[building]) >> FP_SHIFT;
+    const ry = (fish ? e.y[target] : e.rallyY[building]) >> FP_SHIFT;
+    const basin = naval ? grid.waterRegionAt(rx, ry) : 0;
     let best = Infinity;
     for (const t of exits.slice(0, 12)) {
-      const dx = (t % grid.width) - rx;
-      const dy = Math.floor(t / grid.width) - ry;
+      const tx = t % grid.width;
+      const ty = Math.floor(t / grid.width);
+      if (naval && grid.waterRegionAt(tx, ty) !== basin) continue;
+      const dx = tx - rx;
+      const dy = ty - ry;
       if (dx * dx + dy * dy < best) {
         best = dx * dx + dy * dy;
         exit = t;
       }
     }
+    rallyReachable = best < Infinity;
   }
   const id = spawnUnit(sim, type, e.owner[building], tileCenterFixed(exit % grid.width), tileCenterFixed(Math.floor(exit / grid.width)));
   sim.emit({ kind: 'trained', player: e.owner[id], unitType: type, x: e.x[id], y: e.y[id] });
-  if (!e.hasRally[building]) return;
+  if (!e.hasRally[building] || !rallyReachable) return true;
 
-  const target = e.rallyTarget[building];
   if ((e.mask[id] & Comp.Worker) !== 0 && target && e.isAlive(target)) {
-    if ((e.mask[target] & Comp.Resource) !== 0 && e.resAmount[target] > 0) {
+    if (canGatherFrom(sim, id, target)) {
       setGatherTarget(sim, id, target);
-      return;
+      return true;
     }
-    if ((e.mask[target] & Comp.Building) !== 0 && e.owner[target] === e.owner[id] && !e.built[target]) {
+    if (isBuilder(sim, id) && e.has(target, Comp.Building) && e.owner[target] === e.owner[id] && !e.built[target]) {
       setBuildTarget(sim, id, target, false);
-      return;
+      return true;
     }
   }
   e.task[id] = Task.None;
   e.goalX[id] = e.rallyX[building];
   e.goalY[id] = e.rallyY[building];
   sim.pathing.request(id);
+  return true;
 }

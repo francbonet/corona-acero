@@ -375,6 +375,7 @@ const SHORTCUTS: readonly [string, string][] = [
   ['Mayús + clic derecho', 'Encolar la orden'],
   ['Q W E R · A S D F · Z X C V', 'Botones del panel de órdenes'],
   ['Clic derecho · E (aldeanos)', 'Reparar un edificio tuyo dañado'],
+  ['R (aldeanos)', 'Colocar un embarcadero junto a la orilla'],
   ['Supr (dos veces)', 'Derribar el edificio seleccionado (unos cimientos, a la primera)'],
   ['Ctrl + 1–9', 'Asignar grupo'],
   ['1–9', 'Seleccionar grupo (dos veces: centrar la cámara)'],

@@ -656,6 +656,24 @@ function lumberCamp(b: Builder, L: Look): void {
   b.beam([19, 18.5, 0], [21, 18.5, 6], 0.8, 'log');
 }
 
+function dock(b: Builder, L: Look): void {
+  b.main(10, 10, 33, 30, 14);
+  // Tarima baja con norayes en el perímetro y un cobertizo abierto para pertrechos.
+  b.box(1, 1, 0, 47, 47, 3, PLANKS);
+  for (const [x, y] of [[4, 4], [24, 4], [44, 4], [4, 24], [44, 24], [4, 44], [24, 44], [44, 44]]) {
+    b.prism(x, y, 1.5, 6, 0, 7, 'timber', 'logEnd');
+  }
+  b.box(10, 10, 3, 33, 12, 14, PLANKS);
+  b.box(10, 12, 3, 12, 30, 14, PLANKS);
+  for (const x of [11, 22, 32]) b.box(x - 0.6, 29, 3, x + 0.6, 30.5, 14, 'timber');
+  b.gable(10, 10, 33, 30, 14, 7, 'x', L.minorRoof, PLANKS, 1.4);
+  b.box(15, 33, 3, 21, 39, 7, PLANKS);
+  b.box(22, 35, 3, 26, 40, 6, PLANKS);
+  b.prism(38, 20, 2.2, 8, 3, 7, PLANKS, 'logEnd');
+  b.prism(38, 26, 1.8, 8, 3, 7, PLANKS, 'logEnd');
+  b.flag(32, 12, 20, 7, 6, 4);
+}
+
 function miningCamp(b: Builder, L: Look): void {
   yard(b, 32);
   b.main(6, 6, 22, 18, 10);
@@ -1172,6 +1190,7 @@ const MODELS: Readonly<Record<BuildingType, (b: Builder, L: Look, link: number, 
   [BuildingType.Castle]: (b, L) => castle(b, L),
   [BuildingType.Foundry]: (b, L) => foundry(b, L),
   [BuildingType.Cathedral]: (b, L) => cathedral(b, L),
+  [BuildingType.Dock]: (b, L) => dock(b, L),
 };
 
 export interface BuildingModel {
@@ -1189,7 +1208,7 @@ export interface BuildingModel {
 function foundation(b: Builder, type: BuildingType, main: readonly [number, number, number, number]): void {
   const [x0, y0, x1, y1] = main;
   if (type === BuildingType.Farm || x1 <= x0) return;
-  const wooden = type === BuildingType.Palisade || type === BuildingType.LumberCamp;
+  const wooden = type === BuildingType.Palisade || type === BuildingType.LumberCamp || type === BuildingType.Dock;
   const mat = wooden ? 'log' : 'stone';
   const s = 1.6;
   const ring = (ax: number, ay: number, bx: number, by: number) => {

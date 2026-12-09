@@ -5,9 +5,9 @@ import { FACTION_DEFS, type Faction } from '../data/factions';
 import { NodeType } from '../data/nodes';
 import { TECH_DEFS, type TechType } from '../data/techs';
 import { WONDER_MINUTES } from '../data/buildings';
-import { RESOURCE_NAMES, type Resource } from '../data/resources';
+import { RESOURCE_NAMES, Resource } from '../data/resources';
 import { UNIT_DEFS, UnitType } from '../data/units';
-import type { DemolishView, GameClient, IconRef } from '../game/client';
+import type { DemolishView, EconomyGroup, GameClient, IconRef } from '../game/client';
 import { Comp } from '../sim/entities';
 import { trainTicks } from '../sim/systems/production';
 import { TECH_BASE, isTechItem, researchTicks } from '../sim/tech';
@@ -24,6 +24,7 @@ export interface HudSnapshot {
   readonly eraShort: string;
   readonly clock: string;
   readonly idle: number;
+  readonly economy: readonly EconomyRow[] | null;
   readonly selection: SelectionView | null;
   readonly buttons: readonly (ButtonView | null)[];
   readonly notices: readonly string[];
@@ -50,6 +51,14 @@ export interface HudSnapshot {
 export interface SnapshotExtra {
   readonly tutorial?: TutorialView | null;
   readonly hint?: (ref: IconRef) => boolean;
+  readonly economyOpen?: boolean;
+}
+
+export interface EconomyRow {
+  readonly group: EconomyGroup;
+  readonly label: string;
+  readonly icon: string;
+  readonly count: number;
 }
 
 export interface ButtonView {
@@ -79,6 +88,7 @@ const ECO_BUILDINGS: ReadonlySet<BuildingType> = new Set([
   BuildingType.MiningCamp,
   BuildingType.Farm,
   BuildingType.Market,
+  BuildingType.Dock,
 ]);
 const TECH_BUILDINGS: ReadonlySet<BuildingType> = new Set([BuildingType.University, BuildingType.Monastery, BuildingType.Cathedral]);
 
@@ -86,7 +96,7 @@ const TECH_BUILDINGS: ReadonlySet<BuildingType> = new Set([BuildingType.Universi
 export function categoryOf(ref: IconRef): ButtonCategory {
   switch (ref.kind) {
     case 'unit':
-      return ref.type === UnitType.Villager || ref.type === UnitType.TradeCart ? 'eco' : 'mil';
+      return UNIT_DEFS[ref.type].worker || UNIT_DEFS[ref.type].trader ? 'eco' : 'mil';
     case 'building':
       return ECO_BUILDINGS.has(ref.type) ? 'eco' : TECH_BUILDINGS.has(ref.type) ? 'tech' : 'mil';
     case 'tech':
@@ -175,6 +185,7 @@ export function buildSnapshot(client: GameClient, icons: Icons, audio = { music:
     tutorial: extra.tutorial ?? null,
     clock: `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`,
     idle: client.idleVillagers().length,
+    economy: extra.economyOpen ? economyView(client, icons) : null,
     selection: selectionView(client, icons),
     buttons,
     notices: client.activeNotices(),
@@ -187,6 +198,21 @@ export function buildSnapshot(client: GameClient, icons: Icons, audio = { music:
             ? 'Reparar · clic en un edificio tuyo dañado · Shift para varios · clic derecho o Esc para cancelar'
             : null,
   };
+}
+
+function economyView(client: GameClient, icons: Icons): EconomyRow[] {
+  const groups = client.economyGroups();
+  const row = (group: EconomyGroup, label: string, icon: string): EconomyRow => ({ group, label, icon, count: groups[group].length });
+  const resourceRow = (resource: Resource): EconomyRow => row(resource, RESOURCE_NAMES[resource], icons.resource(resource));
+  return [
+    resourceRow(Resource.Food),
+    row('fishing', 'Pesca', icons.resource('fish')),
+    resourceRow(Resource.Wood),
+    resourceRow(Resource.Stone),
+    resourceRow(Resource.Gold),
+    row('construction', 'Obras', icons.of({ kind: 'action', action: 'repair' }, client.player)),
+    row('idle', 'Ociosos', icons.resource('pop', client.player)),
+  ];
 }
 
 function ownerLabel(owner: number, player: number): string | undefined {
@@ -262,7 +288,8 @@ function selectionView(client: GameClient, icons: Icons): SelectionView | null {
     } else {
       if (def.food) lines.push(`Comida restante: ${e.resAmount[id]}`);
       if (def.dropsite.length > 0 && def.dropsite.length < 4) {
-        lines.push(`Acepta: ${def.dropsite.map((r) => RESOURCE_NAMES[r].toLowerCase()).join(' y ')}`);
+        const accepted = type === BuildingType.Dock ? 'pescado' : def.dropsite.map((r) => RESOURCE_NAMES[r].toLowerCase()).join(' y ');
+        lines.push(`Acepta: ${accepted}`);
       }
       if (def.pop > 0) stats.push({ kind: 'pop', value: `+${def.pop}`, title: 'Población que da' });
       if (def.garrison) stats.push({ kind: 'garrison', value: `${sim.garrisonCount.get(id) ?? 0}/${def.garrison}`, title: 'Guarnición' });
@@ -297,8 +324,10 @@ function selectionView(client: GameClient, icons: Icons): SelectionView | null {
 
   // Fuente de recursos.
   const kind = e.resKind[id] as Resource;
+  const nodeType = e.nodeType[id];
+  const icon = nodeType === NodeType.Fish ? 'fish' : nodeType === NodeType.Carcass ? 'meat' : kind;
   return {
-    icon: icons.resource(e.nodeType[id] === NodeType.Carcass ? 'meat' : kind),
+    icon: icons.resource(icon),
     title: client.nodeName(id),
     lines: [`${RESOURCE_NAMES[kind]}: ${e.resAmount[id]}`],
   };

@@ -8,7 +8,7 @@ import { ERA_DEFS } from './data/eras';
 import { FACTION_DEFS, type Faction } from './data/factions';
 import { UnitType } from './data/units';
 import { FixedLoop } from './engine/loop';
-import { GameClient } from './game/client';
+import { GameClient, type EconomyGroup } from './game/client';
 import { type MatchConfig, createMatch, hasMatchParams, matchFromParams, rivalInfo } from './game/match';
 import { restoreSim, snapshotSim } from './game/save';
 import { AUTOSAVE_ID, type SaveData, deleteSave, listSaves, newSaveId, readSave, writeSave } from './game/save-store';
@@ -173,6 +173,7 @@ async function startGame(source: GameSource, shared: Shared): Promise<RunningGam
   }
   const icons = new Icons(unitArt, entityArt.buildings, (p) => sim.players.era[p]);
   let hudElapsed = Infinity;
+  let economyOpen = false;
   const refreshHud = (): void => {
     hudElapsed = Infinity;
   };
@@ -287,6 +288,14 @@ async function startGame(source: GameSource, shared: Shared): Promise<RunningGam
       selection.replace(ids);
       refreshHud();
     },
+    toggleEconomy: () => {
+      economyOpen = !economyOpen;
+      refreshHud();
+    },
+    selectEconomyGroup: (group: EconomyGroup) => {
+      client.selectEconomyGroup(group);
+      refreshHud();
+    },
     dismissGameOver: () => {
       client.gameOverDismissed = true;
       refreshHud();
@@ -333,7 +342,12 @@ async function startGame(source: GameSource, shared: Shared): Promise<RunningGam
       case 'Escape':
         // Cancela lo que haya a medias; si no hay nada, abre el menú.
         if (client.mode.kind !== 'normal') client.cancelPlacement();
-        else if (selection.size > 0) selection.clear();
+        else if (economyOpen) {
+          economyOpen = false;
+          if (document.activeElement?.closest('#hud-economy')) {
+            document.getElementById('hud-economy-toggle')?.focus({ preventScroll: true });
+          }
+        } else if (selection.size > 0) selection.clear();
         else pause();
         break;
       case 'F10':
@@ -449,7 +463,11 @@ async function startGame(source: GameSource, shared: Shared): Promise<RunningGam
       const t = tutorial;
       renderHud(
         hudRoot,
-        buildSnapshot(client, icons, { music: audio.settings.music > 0, sound: !audio.settings.muted }, t ? { tutorial: t.view(), hint: (ref) => t.hint(ref) } : {}),
+        buildSnapshot(client, icons, { music: audio.settings.music > 0, sound: !audio.settings.muted }, {
+          economyOpen,
+          tutorial: t?.view(),
+          hint: t ? (ref) => t.hint(ref) : undefined,
+        }),
         handlers,
       );
     }

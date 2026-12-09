@@ -4,7 +4,8 @@ import '@fontsource/silkscreen/400.css';
 import './hud.css';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
-import type { ButtonView, HudSnapshot, SelectionView } from './hud-model';
+import type { EconomyGroup } from '../game/client';
+import type { ButtonView, EconomyRow, HudSnapshot, SelectionView } from './hud-model';
 
 /** Tamaño natural de cada icono (las data URLs se cargan una vez y aquí se recuerda lo que miden). */
 const NATURAL = new Map<string, readonly [number, number]>();
@@ -52,6 +53,8 @@ export interface HudHandlers {
   demolish(): void;
   idle(): void;
   selectGroup(ids: readonly number[]): void;
+  toggleEconomy(): void;
+  selectEconomyGroup(group: EconomyGroup): void;
   dismissGameOver(): void;
   /** Abre el menú de pausa (guardar, cargar, opciones, salir). */
   openMenu(): void;
@@ -59,6 +62,11 @@ export interface HudHandlers {
   tutorialNext(): void;
   tutorialSkip(): void;
   toggleSound(): void;
+}
+
+/** En estos botones, espacio activa el control en vez de saltar al último ataque. */
+function economyKeyDown(e: KeyboardEvent): void {
+  if (e.code === 'Space') e.stopPropagation();
 }
 
 /** Arriba a la izquierda: recursos, población y aldeanos ociosos. */
@@ -79,7 +87,49 @@ function ResourceBar({ s, h }: { s: HudSnapshot; h: HudHandlers }) {
         <i class="hud-ico hud-ico-idle" />
         {s.idle}
       </button>
+      <button
+        id="hud-economy-toggle"
+        type="button"
+        class="hud-icon-btn hud-economy-toggle"
+        onClick={h.toggleEconomy}
+        onKeyDown={economyKeyDown}
+        aria-label="Economía"
+        aria-expanded={s.economy !== null}
+        aria-controls={s.economy ? 'hud-economy' : undefined}
+        title="Economía · ver trabajadores por tarea"
+      >
+        <i class="hud-ico hud-ico-economy" aria-hidden="true" />
+        <span>Economía</span>
+      </button>
     </div>
+  );
+}
+
+function EconomyPanel({ rows, h }: { rows: readonly EconomyRow[]; h: HudHandlers }) {
+  return (
+    <section id="hud-economy" class="hud-economy hud-float hud-strip" aria-label="Asignación de trabajadores" onKeyDown={economyKeyDown}>
+      <div class="hud-economy-head">
+        <h2>Economía</h2>
+        <span>Unidades</span>
+      </div>
+      <div class="hud-economy-list">
+        {rows.map(({ group, label, icon, count }) => (
+          <button
+            key={group}
+            type="button"
+            class="hud-economy-row"
+            disabled={count === 0}
+            onClick={() => h.selectEconomyGroup(group)}
+            aria-label={`${label}, ${count} ${count === 1 ? 'unidad' : 'unidades'}`}
+            title={count > 0 ? 'Seleccionar este grupo' : undefined}
+          >
+            <PixelIcon src={icon} w={21} h={21} />
+            <span>{label}</span>
+            <span class="hud-economy-count">{count}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -330,7 +380,10 @@ function TutorialPanel({ t, h }: { t: NonNullable<HudSnapshot['tutorial']>; h: H
 function Hud({ s, h }: { s: HudSnapshot; h: HudHandlers }) {
   return (
     <>
-      <ResourceBar s={s} h={h} />
+      <div class="hud-top-left">
+        <ResourceBar s={s} h={h} />
+        {s.economy && <EconomyPanel rows={s.economy} h={h} />}
+      </div>
       <div class="hud-top-right">
         <SystemBar s={s} h={h} />
         <Kingdoms s={s} />

@@ -4,7 +4,7 @@ import { UnitType } from '../src/data/units';
 import { FP_ONE, fixedLength, fixedToTile, tileCenterFixed } from '../src/engine/fixed';
 import { generateTestMap } from '../src/map/generator';
 import { GameMap } from '../src/map/game-map';
-import { Terrain } from '../src/map/terrain';
+import { Terrain, TreeKind } from '../src/map/terrain';
 import type { Command } from '../src/sim/commands';
 import { MoveState } from '../src/sim/entities';
 import { Simulation } from '../src/sim/simulation';
@@ -43,6 +43,129 @@ describe('Simulation', () => {
     expect(e.moveState[id]).toBe(MoveState.Idle);
     expect(e.x[id]).toBe(10 * FP_ONE + 50);
     expect(e.y[id]).toBe(12 * FP_ONE + 200);
+  });
+
+  it.each([
+    ['tierra', UnitType.Villager, Terrain.Grass],
+    ['agua', UnitType.FishingBoat, Terrain.Shallow],
+  ] as const)('esquiva una unidad quieta en %s sin desplazarla y retoma su camino', (_, type, terrain) => {
+    const map = new GameMap(18, 15);
+    map.terrain.fill(terrain);
+    const sim = new Simulation({ map, seed: 1, tickRate: TICK_RATE });
+    const start = at(4, 7);
+    const parked = at(8, 7);
+    const target = at(13, 7);
+    const mover = sim.spawnUnit(type, 1, start.x, start.y);
+    const blocker = sim.spawnUnit(type, 1, parked.x, parked.y);
+    sim.schedule({ type: 'move', player: 1, units: [mover], ...target });
+    let sideways = 0;
+    const e = sim.entities;
+    for (let tick = 0; tick < 330; tick++) {
+      sim.step();
+      sideways = Math.max(sideways, Math.abs(e.y[mover] - start.y));
+      expect([e.x[blocker], e.y[blocker]]).toEqual([parked.x, parked.y]);
+    }
+    expect(sideways).toBeGreaterThan(e.radius[blocker]);
+    expect([e.x[mover], e.y[mover], e.moveState[mover]]).toEqual([target.x, target.y, MoveState.Idle]);
+    expect(e.repaths[mover]).toBe(0);
+  });
+
+  it.each([
+    ['move', 'move', 6],
+    ['move', 'attackMove', 8],
+    ['attackMove', 'attackMove', 8],
+  ] as const)('dos unidades que se cruzan de frente (%s y %s) llegan a sus destinos', (orderA, orderB, contactTolerance) => {
+    const sim = new Simulation({ map: new GameMap(18, 15), seed: 1, tickRate: TICK_RATE });
+    const left = at(4, 7);
+    const right = at(13, 7);
+    const a = sim.spawnUnit(UnitType.Villager, 1, left.x, left.y);
+    const b = sim.spawnUnit(UnitType.Villager, 1, right.x, right.y);
+    sim.schedule({ type: orderA, player: 1, units: [a], ...right });
+    sim.schedule({ type: orderB, player: 1, units: [b], ...left });
+    const e = sim.entities;
+    let clearance = Infinity;
+    for (let tick = 0; tick < 330; tick++) {
+      sim.step();
+      clearance = Math.min(clearance, fixedLength(e.x[a] - e.x[b], e.y[a] - e.y[b]));
+    }
+    expect(clearance).toBeGreaterThanOrEqual(e.radius[a] + e.radius[b] - contactTolerance);
+    expect([e.x[a], e.y[a]]).toEqual([right.x, right.y]);
+    expect([e.x[b], e.y[b]]).toEqual([left.x, left.y]);
+  });
+
+  it('dos aldeanos se dan paso de camino a fuentes de recursos opuestas', () => {
+    const map = new GameMap(24, 16);
+    map.trees[map.index(2, 8)] = TreeKind.Oak;
+    map.trees[map.index(21, 8)] = TreeKind.Oak;
+    const sim = new Simulation({ map, seed: 1, tickRate: TICK_RATE });
+    const a = sim.spawnUnit(UnitType.Villager, 1, tileCenterFixed(4), tileCenterFixed(8));
+    const b = sim.spawnUnit(UnitType.Villager, 1, tileCenterFixed(19), tileCenterFixed(8));
+    const treeA = sim.grid.occupantAt(21, 8);
+    const treeB = sim.grid.occupantAt(2, 8);
+    sim.schedule({ type: 'gather', player: 1, units: [a], target: treeA });
+    sim.schedule({ type: 'gather', player: 1, units: [b], target: treeB });
+    const e = sim.entities;
+    let bothWorking = false;
+    for (let tick = 0; tick < 440 && !bothWorking; tick++) {
+      sim.step();
+      bothWorking = e.working[a] === 1 && e.working[b] === 1;
+    }
+    expect(bothWorking).toBe(true);
+    expect([e.taskTarget[a], e.taskTarget[b]]).toEqual([treeA, treeB]);
+    expect(e.x[a]).toBeGreaterThan(e.x[b]);
+  });
+
+  it('un ariete y un caballero se cruzan dentro de un pasillo sin empujarse a lo largo de él', () => {
+    const sim = new Simulation({ map: new GameMap(24, 16), seed: 1, tickRate: TICK_RATE });
+    for (let x = 6; x <= 16; x++) {
+      sim.grid.setBlocked(x, 7, true);
+      sim.grid.setBlocked(x, 9, true);
+    }
+    const y = 8 * FP_ONE + 20;
+    const left = tileCenterFixed(4);
+    const right = tileCenterFixed(18);
+    const ram = sim.spawnUnit(UnitType.Ram, 1, left, y);
+    const knight = sim.spawnUnit(UnitType.Knight, 1, right, y);
+    sim.schedule({ type: 'move', player: 1, units: [ram], x: right, y });
+    sim.schedule({ type: 'attackMove', player: 1, units: [knight], x: left, y });
+    const e = sim.entities;
+    let pushed = 0;
+    for (let tick = 0; tick < 800; tick++) {
+      sim.step();
+      for (const id of [ram, knight]) {
+        expect(sim.grid.passable(fixedToTile(e.x[id]), fixedToTile(e.y[id]))).toBe(true);
+        pushed += Math.abs(e.x[id] - e.prevX[id] - sim.walkDeltaX[id]);
+      }
+    }
+    expect(pushed).toBeLessThan(FP_ONE / 2);
+    expect([e.x[ram], e.y[ram], e.x[knight], e.y[knight]]).toEqual([right, y, left, y]);
+  });
+
+  it('busca otra ruta si una unidad ocupa un paso sin espacio para esquivarla', () => {
+    const sim = new Simulation({ map: new GameMap(23, 16), seed: 1, tickRate: TICK_RATE });
+    for (let x = 7; x <= 14; x++) {
+      sim.grid.setBlocked(x, 7, true);
+      sim.grid.setBlocked(x, 9, true);
+    }
+    const start = at(4, 8);
+    const parked = at(10, 8);
+    const target = at(18, 8);
+    const mover = sim.spawnUnit(UnitType.Knight, 1, start.x, start.y);
+    const blocker = sim.spawnUnit(UnitType.Knight, 1, parked.x, parked.y);
+    sim.schedule({ type: 'move', player: 1, units: [mover], ...target });
+    const e = sim.entities;
+    let wentAround = false;
+    for (let tick = 0; tick < 550; tick++) {
+      sim.step();
+      const x = fixedToTile(e.x[mover]);
+      const y = fixedToTile(e.y[mover]);
+      expect(sim.grid.passable(x, y)).toBe(true);
+      if (x === 10 && y !== 8) wentAround = true;
+    }
+    expect(wentAround).toBe(true);
+    expect([e.x[blocker], e.y[blocker]]).toEqual([parked.x, parked.y]);
+    expect([e.x[mover], e.y[mover], e.moveState[mover]]).toEqual([target.x, target.y, MoveState.Idle]);
+    expect(e.repaths[mover]).toBeGreaterThan(0);
   });
 
   it('rodea el agua en vez de atravesarla', () => {

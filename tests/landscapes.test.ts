@@ -5,7 +5,7 @@ import { MAP_SIZES, createMatch, matchFromParams } from '../src/game/match';
 import { cloneSim } from '../src/game/save';
 import { GameMap } from '../src/map/game-map';
 import { generateMatchMap } from '../src/map/generator';
-import { Terrain } from '../src/map/terrain';
+import { Deposit, Terrain, isNavigableWater } from '../src/map/terrain';
 import { Comp } from '../src/sim/entities';
 import { Pathfinder } from '../src/sim/pathfinding';
 import { Simulation } from '../src/sim/simulation';
@@ -22,6 +22,10 @@ describe('paisajes de partida', () => {
       expect(new Set(terrain)).toContain(Terrain.Deep);
       expect(new Set(terrain)).toContain(Terrain.Shallow);
       if (landscape === 'river') expect(new Set(terrain)).toContain(Terrain.Ford);
+      expect(deposits).toContain(Deposit.Fish);
+      deposits.forEach((deposit, tile) => {
+        if (deposit === Deposit.Fish) expect(isNavigableWater(terrain[tile])).toBe(true);
+      });
 
       const finder = new Pathfinder(sim.grid);
       const e = sim.entities;

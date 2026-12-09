@@ -12,6 +12,10 @@ export const Terrain = {
 export type Terrain = (typeof Terrain)[keyof typeof Terrain];
 export const TERRAIN_COUNT = 6;
 
+export function isNavigableWater(terrain: number): boolean {
+  return terrain === Terrain.Deep || terrain === Terrain.Shallow;
+}
+
 export interface TerrainInfo {
   readonly name: string;
   readonly walkable: boolean;
@@ -49,5 +53,6 @@ export const Deposit = {
   Berries: 1,
   Gold: 2,
   Stone: 3,
+  Fish: 4,
 } as const;
 export type Deposit = (typeof Deposit)[keyof typeof Deposit];

@@ -25,6 +25,12 @@ export interface PathResult {
   readonly expanded: number;
 }
 
+export interface PathObstacles {
+  readonly tiles: ReadonlySet<number>;
+  /** La salida se comprueba desde la posición exacta de la unidad, que puede estar desplazada en su casilla. */
+  readonly canLeaveStart: (x: number, y: number) => boolean;
+}
+
 /**
  * A* sobre la rejilla, con 8 direcciones y sin cortar esquinas.
  * Si el destino no es alcanzable devuelve el camino a la casilla explorada más cercana a él.
@@ -52,10 +58,14 @@ export class Pathfinder {
   }
 
   /** `owner` ≥ 0: las unidades de ese jugador pasan por sus puertas. */
-  find(sx: number, sy: number, gx: number, gy: number, maxNodes = this.grid.width * this.grid.height, owner = -1, naval = false): PathResult {
+  find(
+    sx: number, sy: number, gx: number, gy: number,
+    maxNodes = this.grid.width * this.grid.height, owner = -1, naval = false, obstacles?: PathObstacles,
+  ): PathResult {
     const grid = this.grid;
-    const ok = (x: number, y: number) => naval || owner >= 0 ? grid.passableFor(x, y, owner, naval) : grid.passable(x, y);
     const w = grid.width;
+    const ok = (x: number, y: number) => (naval || owner >= 0 ? grid.passableFor(x, y, owner, naval) : grid.passable(x, y))
+      && !obstacles?.tiles.has(y * w + x);
     if (!grid.inBounds(sx, sy) || !grid.inBounds(gx, gy)) return { tiles: [], reached: false, expanded: 0 };
     const start = sy * w + sx;
     const goal = gy * w + gx;
@@ -97,6 +107,7 @@ export class Pathfinder {
         const x = nx + dx;
         const y = ny + dy;
         if (!ok(x, y)) continue;
+        if (obstacles && node === start && !obstacles.canLeaveStart(x, y)) continue;
         // Sin cortar esquinas: una diagonal exige que los dos rectos adyacentes estén libres.
         if (dx !== 0 && dy !== 0 && (!ok(nx + dx, ny) || !ok(nx, ny + dy))) continue;
         const ni = y * w + x;
@@ -197,8 +208,9 @@ export class Pathfinder {
  * ¿Se puede ir en línea recta del centro de una casilla al de otra sin pisar casillas bloqueadas?
  * Recorre todas las casillas que toca la línea; si pasa justo por una esquina, exige libres las dos casillas laterales.
  */
-export function lineOfSight(grid: PathGrid, x0: number, y0: number, x1: number, y1: number, owner = -1, naval = false): boolean {
-  const ok = (x: number, y: number) => naval || owner >= 0 ? grid.passableFor(x, y, owner, naval) : grid.passable(x, y);
+export function lineOfSight(grid: PathGrid, x0: number, y0: number, x1: number, y1: number, owner = -1, naval = false, blockedTiles?: ReadonlySet<number>): boolean {
+  const ok = (x: number, y: number) => (naval || owner >= 0 ? grid.passableFor(x, y, owner, naval) : grid.passable(x, y))
+    && !blockedTiles?.has(y * grid.width + x);
   let dx = Math.abs(x1 - x0);
   let dy = Math.abs(y1 - y0);
   const sx = x1 > x0 ? 1 : -1;
@@ -229,7 +241,7 @@ export function lineOfSight(grid: PathGrid, x0: number, y0: number, x1: number, 
 }
 
 /** Quita los puntos intermedios innecesarios: desde cada punto salta al más lejano visible en línea recta. */
-export function smoothPath(grid: PathGrid, startX: number, startY: number, tiles: readonly number[], owner = -1, naval = false): number[] {
+export function smoothPath(grid: PathGrid, startX: number, startY: number, tiles: readonly number[], owner = -1, naval = false, blockedTiles?: ReadonlySet<number>): number[] {
   const w = grid.width;
   const out: number[] = [];
   let ax = startX;
@@ -237,7 +249,7 @@ export function smoothPath(grid: PathGrid, startX: number, startY: number, tiles
   let i = 0;
   while (i < tiles.length) {
     let j = tiles.length - 1;
-    while (j > i && !lineOfSight(grid, ax, ay, tiles[j] % w, Math.floor(tiles[j] / w), owner, naval)) j--;
+    while (j > i && !lineOfSight(grid, ax, ay, tiles[j] % w, Math.floor(tiles[j] / w), owner, naval, blockedTiles)) j--;
     out.push(tiles[j]);
     ax = tiles[j] % w;
     ay = Math.floor(tiles[j] / w);

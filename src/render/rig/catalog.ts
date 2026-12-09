@@ -15,7 +15,7 @@ import {
   human,
   ram,
   rider,
-  scoutBoat,
+  smallBoat,
   tradeCart,
   trebuchet,
 } from './models';
@@ -483,6 +483,8 @@ function make(type: UnitType): UnitModel {
         ],
       );
     case UnitType.ScoutBoat:
+    case UnitType.FishingBoat: {
+      const fishing = type === UnitType.FishingBoat;
       return {
         ...LARGE,
         // Deja espacio por debajo de la línea de flotación para el hundimiento.
@@ -492,14 +494,17 @@ function make(type: UnitType): UnitModel {
         anims: [
           { name: 'idle', frames: 4, frameMs: 260 },
           { name: 'walk', frames: WALK_FRAMES, frameMs: 100 },
+          ...(fishing ? [{ name: 'farm', frames: 4, frameMs: 230 } as const] : []),
           { name: 'die', frames: 3, frameMs: 175 },
         ],
         pose: (anim, f) => {
-          if (anim === 'walk') return scoutBoat(f / WALK_FRAMES, true);
-          if (anim === 'die') return scoutBoat(0, false, f / 2);
-          return scoutBoat(f / 4, false);
+          const gear = !fishing ? 'sail' : anim === 'farm' ? 'net' : 'baskets';
+          if (anim === 'walk') return smallBoat(f / WALK_FRAMES, true, 0, gear);
+          if (anim === 'die') return smallBoat(0, false, f / 2, gear);
+          return smallBoat(f / 4, false, 0, gear);
         },
       };
+    }
     default:
       return infantry(villager);
   }

@@ -1,5 +1,6 @@
 import type { GameMap } from '../map/game-map';
-import { TERRAIN_INFO, Terrain } from '../map/terrain';
+import { terrainRegions } from '../map/regions';
+import { TERRAIN_INFO, type Terrain, isNavigableWater } from '../map/terrain';
 
 /** Valores de `blocked`: libre, bloqueada, o puerta (solo pasa su dueño). */
 export const FREE = 0;
@@ -21,6 +22,7 @@ export class PathGrid {
   private readonly terrainBlocked: Uint8Array;
   private readonly terrainBuildable: Uint8Array;
   private readonly occupantBlocks: Uint8Array;
+  private waterRegions?: Int32Array;
 
   constructor(
     readonly width: number,
@@ -61,12 +63,16 @@ export class PathGrid {
   passableFor(x: number, y: number, owner: number, naval = false): boolean {
     if (!this.inBounds(x, y)) return false;
     const i = y * this.width + x;
-    if (naval) {
-      const terrain = this.terrain?.[i];
-      return this.occupantBlocks[i] === 0 && (terrain === Terrain.Deep || terrain === Terrain.Shallow);
-    }
+    if (naval) return this.occupantBlocks[i] === 0 && isNavigableWater(this.terrain?.[i] ?? -1);
     const b = this.blocked[i];
     return b === FREE || (b === GATE && this.gateOwner[i] === owner);
+  }
+
+  /** Región navegable de una casilla, o 0 en tierra y vados. */
+  waterRegionAt(x: number, y: number): number {
+    if (!this.terrain || !this.inBounds(x, y)) return 0;
+    this.waterRegions ??= terrainRegions(this.terrain, this.width, isNavigableWater).region;
+    return this.waterRegions[y * this.width + x];
   }
 
   /** Se puede construir: terreno edificable y nadie ocupando la casilla. */

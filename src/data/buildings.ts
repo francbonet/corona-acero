@@ -24,9 +24,10 @@ export const BuildingType = {
   Castle: 18,
   Foundry: 19,
   Cathedral: 20,
+  Dock: 21,
 } as const;
 export type BuildingType = (typeof BuildingType)[keyof typeof BuildingType];
-export const BUILDING_TYPE_COUNT = 21;
+export const BUILDING_TYPE_COUNT = 22;
 
 export interface BuildingDef {
   readonly key: string;
@@ -431,5 +432,20 @@ export const BUILDING_DEFS: Readonly<Record<BuildingType, BuildingDef>> = {
     los: 6,
     era: 3,
     wonder: true,
+  },
+  [BuildingType.Dock]: {
+    key: 'embarcadero',
+    name: 'Embarcadero',
+    description: 'Constrúyelo en tierra junto a la orilla. Bota barcas pesqueras y recibe sus capturas.',
+    size: 3,
+    cost: cost({ wood: 125 }),
+    buildTime: 38,
+    hp: 720,
+    pop: 0,
+    dropsite: [Resource.Food],
+    trains: [UnitType.FishingBoat],
+    blocks: true,
+    armor: WOOD,
+    los: 5,
   },
 };
