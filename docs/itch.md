@@ -66,7 +66,6 @@ Texto y ajustes propuestos para la página del juego en itch.io. Cómo subirlo, 
 ## Créditos
 
 > Diseño, programación, arte y música: [tu nombre].
-> Fuentes: Pixelify Sans y Silkscreen (licencia SIL Open Font License 1.1).
 
 ## Capturas y GIFs propuestos
 

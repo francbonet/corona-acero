@@ -67,8 +67,8 @@ Detalle de diseño en [GDD.md](GDD.md) y de estilo en [arte.md](arte.md).
 ### Diseño y arte
 - [x] Animaciones del aldeano: andar, trabajar y carga a cuestas — provisionales
 - [x] Centro de la villa, casa, molino, aserradero, campamento minero, granja (y cuartel) — provisionales generados por código
-- [x] Iconos de recursos y marco del HUD — provisionales
-- [x] Fuente pixel elegida e integrada: Pixelify Sans para textos y Silkscreen para cifras (ambas OFL, servidas en local)
+- [x] Iconos de recursos y marco de latón del HUD
+- [x] Tipografías locales con títulos en serif y cifras tabulares en el HUD
 
 ---
 

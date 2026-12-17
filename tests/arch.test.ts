@@ -140,9 +140,9 @@ describe('modelos de edificios', () => {
   });
 
   it('los iconos son tarjetas de 44×44 con el edificio ocupando buena parte, y todos distintos', () => {
-    const bg = backdrop('field', 30).rgba;
     const seen = new Set<string>();
     for (let t = 0; t < BUILDING_TYPE_COUNT; t++) {
+      const bg = backdrop(t === BuildingType.Dock ? 'water' : 'field', 28).rgba;
       const icon = buildingIcon(t as BuildingType, 1, 'mudejar', TEAM);
       expect(icon.width, String(t)).toBe(ICON_SIZE);
       expect(icon.height, String(t)).toBe(ICON_SIZE);

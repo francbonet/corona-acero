@@ -5,6 +5,7 @@ import { type IsoRamps, projectedBounds, rasterizeIso } from './arch/iso-raster'
 import { archRampsFor } from './arch/materials';
 import { Builder } from './arch/builder';
 import { type Architecture, BuildStage, buildingModel, millSails } from './arch/models';
+import { buildingBadge } from './building-badges';
 import { TEAM_COLORS } from './palette';
 import { type CardImage, ICON_SIZE, backdrop, stamp } from './icon-card';
 import { createCanvas, diamondSpanN, drawTextSprite, px } from './pixel-canvas';
@@ -239,22 +240,22 @@ function damage(r: ReturnType<typeof rasterizeIso>, ramps: IsoRamps, seed: numbe
 
 /**
  * Icono de un edificio: una tarjeta de 44×44 con el paisaje de fondo y el edificio terminado encima, pintado
- * directamente a escala pequeña (con sus puertas, ventanas y color de equipo, sin las juntas ni las tejas, que
- * a ese tamaño solo ensucian) y apoyado en la hierba.
+ * a escala pequeña con textura reducida. Un pendón identifica su función y el color del equipo.
  */
 export function buildingIcon(type: BuildingType, era: number, arch: Architecture, team: readonly [string, string, string]): CardImage {
   const model = buildingModel(type, era, arch, BuildStage.Complete);
-  const faces = model.faces.filter((f) => !f.ground).map((f) => (f.paint ? { ...f, paint: flatPaint(f.paint, f.mat) } : f));
+  const faces = model.faces.filter((f) => !f.ground).map((f) => (f.paint ? { ...f, paint: iconPaint(f.paint, f.mat) } : f));
   const bb = projectedBounds(faces, 0);
   const w0 = bb.x1 - bb.x0;
   const h0 = bb.y1 - bb.y0;
   // Lo más grande que quepa: casi todo el ancho y sin tapar del todo el cielo.
-  const s = Math.min(1, (ICON_SIZE - 4) / w0, (ICON_SIZE - 8) / h0);
+  const s = Math.min(1.5, (ICON_SIZE - 6) / w0, (ICON_SIZE - 9) / h0);
   const width = Math.ceil(w0 * s) + 3;
   const height = Math.ceil(h0 * s) + 3;
   const r = rasterizeIso(faces, { width, height, originX: -bb.x0 * s + 1, originY: -bb.y0 * s + 1, ramps: archRampsFor(team), shadows: true, scale: s });
-  const card = backdrop('field', 30);
+  const card = backdrop(type === BuildingType.Dock ? 'water' : 'field', 28);
   stamp(card, r, Math.round((ICON_SIZE - width) / 2), ICON_SIZE - 2 - height);
+  buildingBadge(card, type, team);
   return card;
 }
 
@@ -262,16 +263,18 @@ export function buildingIcon(type: BuildingType, era: number, arch: Architecture
 const matName = (token: string) => token.replace(/!\d$/, '').replace(/[-+]+$/, '');
 
 /**
- * Del dibujo de una cara solo deja lo que cambia de material (puertas, ventanas, franjas, color de equipo),
- * no los matices del mismo material (juntas, tejas, vetas), que al reducir el edificio solo ensucian.
+ * Mantiene puertas, ventanas y franjas del equipo. En cubiertas y muros dosifica el detalle fino
+ * para no confundirlo con las siluetas a esta escala.
  */
-function flatPaint(paint: NonNullable<Parameters<typeof rasterizeIso>[0][number]['paint']>, mat: string): typeof paint {
+function iconPaint(paint: NonNullable<Parameters<typeof rasterizeIso>[0][number]['paint']>, mat: string): typeof paint {
   const base = matName(mat);
   return (at) => {
     const m = paint(at);
     if (!m) return undefined;
     const name = matName(m);
-    return name === base || name === 'mortar' ? undefined : m;
+    if (name === 'mortar') return undefined;
+    if (name !== base) return m;
+    return (Math.floor(at.u * 3) + Math.floor(at.v * 5)) % 4 === 0 ? m : undefined;
   };
 }
 

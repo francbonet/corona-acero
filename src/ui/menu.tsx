@@ -1,7 +1,6 @@
-import '@fontsource/pixelify-sans/400.css';
-import '@fontsource/pixelify-sans/600.css';
-import '@fontsource/silkscreen/400.css';
+import './theme.css';
 import './menu.css';
+import { MenuSymbol } from './menu-symbol';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { MatchConfig } from '../game/match';
@@ -12,7 +11,7 @@ import { renderTitleArt } from './title-art';
 
 /**
  * Menús del juego (fuera de la partida y en pausa): pantalla de título, nueva partida, cargar y guardar,
- * opciones y atajos. Es una capa HTML encima del lienzo, con la misma piel de madera y pergamino que el HUD.
+ * opciones y atajos. Es una capa HTML encima del lienzo, con el mismo marco de latón que el HUD.
  */
 
 export type MenuScreen = 'title' | 'new' | 'load' | 'save' | 'options' | 'help' | 'pause' | 'loading';
@@ -160,35 +159,37 @@ function TitleScreen({ go, deps }: { go: (s: MenuScreen) => void; deps: MenuDeps
   return (
     <div class="menu-title-screen">
       <TitleArt />
+      <div class="menu-frame" aria-hidden="true"><i /><i /><i /><i /></div>
       <div class="menu-title-box">
+        <i class="royal-crest" aria-hidden="true" />
         <h1>
           Corona <span>y</span> Acero
         </h1>
-        <p class="menu-tagline">Estrategia en tiempo real en la Baja Edad Media</p>
+        <p class="menu-tagline">Estrategia medieval en tiempo real</p>
         <nav class="menu-buttons" aria-label="Menú principal">
           <button type="button" class="menu-btn primary" onClick={() => go('new')}>
-            Nueva partida
+            <MenuSymbol name="new" />Nueva partida
           </button>
           <button type="button" class="menu-btn" onClick={() => deps.startTutorial()} title="Una partida guiada paso a paso para aprender a jugar">
-            Tutorial
+            <MenuSymbol name="tutorial" />Tutorial
           </button>
           {latest && (
             <button type="button" class="menu-btn" onClick={() => deps.loadSave(latest.id)} title={`${latest.name} · ${formatDate(latest.savedAt)}`}>
-              Continuar
+              <MenuSymbol name="resume" />Continuar
             </button>
           )}
           <button type="button" class="menu-btn" onClick={() => go('load')}>
-            Cargar partida
+            <MenuSymbol name="load" />Cargar partida
           </button>
           <button type="button" class="menu-btn" onClick={() => go('options')}>
-            Opciones
+            <MenuSymbol name="options" />Opciones
           </button>
           <a class="menu-btn" href="galeria.html">
-            Galería de unidades
+            <MenuSymbol name="gallery" />Galería del reino
           </a>
         </nav>
       </div>
-      <footer class="menu-footer">Versión {__APP_VERSION__} · un juego original</footer>
+      <footer class="menu-footer">Versión {__APP_VERSION__}</footer>
     </div>
   );
 }
@@ -531,6 +532,9 @@ export class Menu {
   }
 
   private draw(): void {
+    // Al pausar, el tabulador solo debe recorrer los controles del menú.
+    const hud = document.getElementById('hud-root');
+    if (hud) hud.inert = !!this.screen;
     if (!this.screen) {
       render(null, this.root);
       return;

@@ -279,6 +279,14 @@ async function startGame(source: GameSource, shared: Shared): Promise<RunningGam
       client.demolishSelected();
       refreshHud();
     },
+    town: () => {
+      const tc = client.townCenter();
+      if (tc) {
+        selection.replace([tc]);
+        focus(tc);
+        refreshHud();
+      }
+    },
     idle: () => {
       const id = client.selectNextIdle();
       if (id) focus(id);
@@ -366,14 +374,9 @@ async function startGame(source: GameSource, shared: Shared): Promise<RunningGam
         // Ir al último ataque recibido.
         if (client.lastAttack) camera.centerOn(((client.lastAttack.x - client.lastAttack.y) * HALF_W) / 256, ((client.lastAttack.x + client.lastAttack.y) * HALF_H) / 256);
         break;
-      case 'KeyH': {
-        const tc = client.townCenter();
-        if (tc) {
-          selection.replace([tc]);
-          focus(tc);
-        }
-        break;
-      }
+      case 'KeyH':
+        handlers.town();
+        return;
       case 'KeyG':
         world.toggleGrid();
         break;

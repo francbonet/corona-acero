@@ -138,32 +138,24 @@ Cada sprite usa **4 tonos reservados** (por ejemplo magentas puros, que no apare
   - Escocia: león rampante de gules en oro, dentro del doble trechor.
 - **Nueva partida**: tarjetas de las coronas con su escudo, la ficha de la elegida (unidad y tecnología únicas, arquitectura y bonus), los rivales con su escudo y miniaturas de cada mapa. En la de Europa, un punto del color de cada jugador marca su capital.
 
-- **Materiales**: marco de madera oscura con clavos, fondo de pergamino y detalles en oro.
-- **Fuente**: pixel, legible a 8–11 px de alto. Opciones: **m5x7 / m6x11** (Daniel Linssen, gratis con crédito) o **Pixelify Sans** (Google Fonts, OFL).
-- **Iconos** de 24×24 con un borde de 1 px de color según la categoría (económico ocre, militar rojo, tecnología azul).
-- Iniciales iluminadas en los títulos de los menús.
-- Cursores propios: espada (atacar), hacha/pico/hoz (recolectar), martillo (construir) y mano (por defecto).
+La interfaz de la partida, los menús y la galería comparten la paleta de esmalte azul, latón y pergamino de `src/ui/theme.css`. Los títulos se componen en una serif del sistema y la información en una sans serif con cifras tabulares. La trama de los paneles, el papel, los marcos de nueve cortes y los cursores se generan al arrancar en `src/ui/skin.ts`. El centro de cada borde tiene un píxel extensible para conservar los remaches en las esquinas.
 
-**Cómo está hecha.** La piel se genera al arrancar (`src/ui/skin.ts`) y se pasa al CSS como variables:
-- tablas de madera con vetas, pergamino con fibras;
-- marcos de 9 trozos con clavos de hierro y filete de oro, que se dibujan por encima del relleno sin cambiar las medidas del HUD;
-- botones biselados con el borde ocre, rojo o azul según su categoría.
+**Iconos de 44×44** (`src/render/icon-card.ts`)
 
-Todo va a escala x2 con `image-rendering: pixelated`.
-
-**Iconos:** todos son tarjetas cuadradas de 44×44 que el icono llena entero (`src/render/icon-card.ts`).
-- **Unidades:** sobre un paisaje (cielo que se aclara hacia unas lomas lejanas y hierba con motas, con las esquinas algo oscurecidas). La gente a pie, en plano medio a ×3,2, con la cara centrada y el casco o el sombrero a la vista; los tiradores, apuntando, para que se vea el arco, la ballesta o el arcabuz. Caballería, asedio y animales, enteros.
-- **Edificios:** sobre el mismo paisaje y apoyados en la hierba. Se pintan con el modelo 3D a escala pequeña (no reduciendo la imagen grande), así que puertas, ventanas, color de equipo y contorno salen limpios.
-- **Tecnologías, acciones y mercado:** su glifo de 16×16 a doble tamaño sobre un fondo oscuro con un halo cálido; el numeral del nivel y la flecha de mejora, también a doble tamaño.
+- **Unidades a pie y a caballo**. Los retratos de `src/render/portraits.ts` combinan busto, tocado, armas y montura sobre un contraluz ámbar. El manto lleva el color del equipo. Las armas quedan a la izquierda y la esquina inferior derecha queda libre para la tecla. Las unidades con una hoja externa de Aseprite conservan su propio dibujo.
+- **Máquinas, fauna y barcos**. Figuras de cuerpo entero sobre tierra o agua. El trabuquete aparece desplegado.
+- **Edificios**. El modelo isométrico de cada corona y era se rasteriza a escala pequeña con textura reducida. Un pendón del equipo identifica la función del edificio (`src/render/building-badges.ts`).
+- **Tecnologías, acciones y mercado**. Los glifos de 16×16 se muestran a doble tamaño sobre un fondo oscuro con un halo azul.
 - Las tecnologías tienen un glifo por tipo: corona, espada, escudo, flecha, gavilla, hacha, pico con oro o con piedra, bolsa de monedas, martillo con ladrillos y estrella. Llevan el numeral romano de su nivel (I–IV) si hay varias del mismo tipo, y las eras van de la II a la IV.
 - Las mejoras de una unidad usan su retrato con una flecha dorada, para no confundirlas con el botón de entrenarla.
-- Los edificios se reducen sin las juntas ni las tejas, para que queden limpios, con un factor fraccionario para que llenen el botón.
+- Los botones de entrenamiento y las colas muestran el retrato de la unidad mejorada cuando se investiga una mejora de línea.
 
 Los iconos se muestran al mayor múltiplo que cabe en su hueco contando la densidad de la pantalla (en una pantalla retina, ×1,5 también es nítido), y los de recursos (16×16) usan el mismo sombreado que los recursos del mapa. El cursor cambia según lo que haría un clic derecho sobre lo que hay debajo.
 
 **HUD de la partida** (`src/ui/hud.tsx`, `src/ui/hud.css`): paneles flotantes en las esquinas, en vez de barras de lado a lado, para que se vea el mapa entero.
 - Arriba, dos tiras con un marco dorado fino: recursos, población y aldeanos ociosos a la izquierda; era, reloj, menú y sonido a la derecha. Debajo de esta, un panel translúcido con los reinos de la partida.
-- Abajo a la izquierda, la **consola**: un solo marco de madera con la rejilla de órdenes y, a su lado, la selección en pergamino.
+- Sin selección, dos accesos permiten centrar la cámara en el centro de la villa (H) y buscar el siguiente aldeano ocioso (.).
+- Con una selección, la consola inferior izquierda contiene las órdenes disponibles y la ficha en pergamino.
   - La rejilla va hundida como una bandeja. Cada botón es la tarjeta del icono con un bisel, una franja abajo del color de su categoría (económico ocre, militar rojo, tecnología azul) y su tecla en una pastilla oscura. Los huecos vacíos apenas se marcan.
   - La selección lleva el retrato grande en un marco dorado, el nombre, la barra de vida y sus datos con iconos de 9×9 a doble tamaño (espada de ataque, flecha de alcance, escudo de armadura, bota de velocidad, casa de población, guarnición).
   - En pantallas estrechas la consola se abre: la selección pasa a una fila propia y la rejilla lleva su propio marco dorado.
@@ -172,14 +164,14 @@ Los iconos se muestran al mayor múltiplo que cabe en su hueco contando la densi
 **Pantalla de título y menús** (`src/ui/menu.tsx`, `src/ui/title-art.ts`):
 - La portada reúne el terreno, los edificios y las unidades del juego en una villa isométrica junto a un vado. Un camino une el bosque con la plaza, y fuera de la muralla están el molino y los campos.
 - La escena cubre toda la ventana. En pantallas anchas, la villa queda a la derecha del menú. En pantallas verticales, la cámara la encuadra por encima del cuadro del título.
-- Los menús (nueva partida, partidas guardadas, opciones, atajos y pausa) son paneles de pergamino con marco de madera, con botones de madera y el principal en oro. Fuera de la partida llevan detrás la ilustración del título, algo oscurecida; en partida, oscurecen el juego.
+- Los menús usan el escudo de `src/ui/crest.svg`, paneles azules y una acción principal en oro. En la configuración de partida, la ficha de cada reino incluye el retrato de su unidad única.
 
 **Pantallas estrechas.** No se corta nada desde 480 px, contando el peor caso: cifras de cuatro dígitos y población 200/200.
-- Por debajo de 1100 px, el minimapa se reduce y se quita el retrato de la selección.
-- Por debajo de 960 px, la era pasa a su nombre corto, se esconde el panel de reinos y los botones de órdenes son algo más pequeños.
+- Por debajo de 1100 px se reducen el minimapa y la barra de recursos.
+- Por debajo de 960 px, la era pasa a su nombre corto, se esconde el panel de reinos y el retrato pasa a 44 px.
 - Por debajo de 820 px, los iconos de recursos van a 16 px y se quita el reloj.
-- Por debajo de 700 px, la selección pasa a una fila propia encima de las órdenes y el minimapa; por debajo de 600, las dos tiras de arriba van una debajo de otra.
-- Por debajo de 480 px (móvil) haría falta otra disposición, que queda para más adelante.
+- Por debajo de 760 px, la selección pasa a una fila propia encima de las órdenes y el minimapa; por debajo de 680, las dos tiras de arriba van una debajo de otra.
+- Las ventanas de menos de 480 px usan una barra de recursos desplazable y accesos compactos. El control de la partida sigue diseñado para ratón y teclado.
 
 ## 8. Efectos
 
@@ -230,7 +222,7 @@ Todo el audio se **sintetiza en el propio juego** (`src/audio/`), sin ficheros: 
 - **Doble densidad**: las texturas de las unidades tienen el doble de píxeles por lado que el mundo y se dibujan a la mitad. En pantalla miden lo mismo, pero con cuatro veces más detalle: ojos, cejas, nariz y boca, anillas de la malla y degradados suaves. En una pantalla retina cada píxel de unidad cae siempre en píxeles enteros del monitor; en una normal, a zoom impar, algunos salen algo más anchos que otros. Las hojas de Aseprite se amplían ×2 al cargarlas.
 - El juego reserva una tira de texturas por animación y dirección cuando la necesita. Las unidades del mismo tipo, jugador, aspecto y equipo la comparten. Las poses visibles tienen prioridad y `UnitArt.pump` prepara las siguientes en segundo plano. Si la nueva tira todavía está vacía se mantiene la pose anterior. Cada tira modificada se sube una sola vez por fotograma de pantalla.
 
-**Galería de unidades.** `galeria.html` (en desarrollo, `http://localhost:5173/galeria.html`; también sale en el build) muestra todas las unidades sobre el suelo de la partida. Tienen todas sus animaciones, las 8 direcciones (o girando), los colores de cada jugador, zoom ×2–×6, varios fondos y su ficha (vida, ataque, armadura, coste y dónde se entrenan). Los aldeanos se ven además con cada aspecto y oficio. «Ver hoja» abre la hoja completa, fotograma a fotograma, para repasar el arte.
+**Galería del reino.** `galeria.html` (en desarrollo, `http://localhost:5173/galeria.html`; también sale en el build) muestra todas las unidades sobre el suelo de la partida. Tienen todas sus animaciones, las 8 direcciones (o girando), los colores de cada jugador, zoom ×2–×6, varios fondos y su ficha (vida, ataque, armadura, coste y dónde se entrenan). Los aldeanos se ven además con cada aspecto y oficio. «Ver hoja» abre la hoja completa, fotograma a fotograma, para repasar el arte. La pestaña «Retratos» permite comparar las miniaturas y abrir la hoja de cada figura. «Edificios» muestra el aspecto, la vida y el coste base con filtros de corona y era.
 
 **Arte dibujado a mano** (ver `assets/LEEME.md`):
 1. `npm run plantillas` exporta cada unidad como hoja de Aseprite en `assets/plantillas/`, con sus etiquetas, el slice `pies` y el color de equipo en magenta.

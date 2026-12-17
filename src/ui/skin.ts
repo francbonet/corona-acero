@@ -1,13 +1,7 @@
 import { hash2 } from '../engine/rng';
 import { createCanvas } from '../render/pixel-canvas';
 
-/**
- * Piel del HUD (docs/arte.md §7) generada en pixel art al arrancar: madera oscura con vetas, marcos con
- * clavos y filete de oro, pergamino con fibras, botones biselados con un borde del color de su categoría
- * (económico ocre, militar rojo, tecnología azul) y los cursores propios. Todo se pasa al CSS como
- * variables con data URLs y se dibuja a escala entera (x2) con `image-rendering: pixelated`.
- */
-
+/** Tejido, papel, marcos, pictogramas y cursores del juego en pixel art. */
 type Px = (x: number, y: number, color: string) => void;
 
 function image(w: number, h: number, draw: (px: Px) => void): string {
@@ -21,34 +15,19 @@ function image(w: number, h: number, draw: (px: Px) => void): string {
 
 const rnd = (x: number, y: number, s: number) => (hash2(x, y, s) & 0xffff) / 0x10000;
 
-/** Tablas de madera horizontales con vetas (se repite en mosaico). */
-function woodTile(base: readonly string[], seed: number): string {
-  return image(32, 32, (px) => {
-    for (let y = 0; y < 32; y++) {
-      const plank = Math.floor(y / 8);
-      const seam = y % 8 === 7;
-      const shift = (plank * 11) % 32;
-      for (let x = 0; x < 32; x++) {
-        let i = 1;
-        if (seam) i = 0;
-        else if (y % 8 === 0) i = 2;
-        else {
-          const grain = Math.sin(((x + shift) / 32) * Math.PI * 4 + plank * 1.7 + (y % 8) * 0.9);
-          if (grain > 0.85) i = 2;
-          else if (grain < -0.92) i = 0;
-          if (rnd(x, y, seed) < 0.05) i = Math.max(0, i - 1);
-        }
-        // Junta vertical de las tablas, alternada.
-        if (!seam && (x + shift) % 32 === 0) i = 0;
-        px(x, y, base[i]);
-      }
+/** Trama de lino azul bajo el esmalte de los paneles. */
+function weave(): string {
+  return image(24, 24, (px) => {
+    for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) {
+      const t = (x + y) % 4;
+      px(x, y, t === 0 ? '#8596a7' : t === 2 ? '#0c1a28' : '#395064');
     }
   });
 }
 
 /** Pergamino: crema con fibras y motas (se repite en mosaico). */
 function parchmentTile(): string {
-  const tones = ['#c8b48a', '#dcc89a', '#e8d6a2', '#efe0b4'];
+  const tones = ['#d3b882', '#e8d2a3', '#f2dfb6', '#f8ebcc'];
   return image(48, 48, (px) => {
     for (let y = 0; y < 48; y++) {
       for (let x = 0; x < 48; x++) {
@@ -64,86 +43,22 @@ function parchmentTile(): string {
   });
 }
 
-/**
- * Marco de 9 trozos (10×10, cortes de 5): contorno oscuro, bisel de madera, filete de oro por dentro y un clavo
- * en cada esquina. El centro queda transparente para que se vea el fondo.
- */
-function woodFrame(): string {
-  return image(10, 10, (px) => {
-    const edge = (x: number, y: number) => Math.min(x, y, 9 - x, 9 - y);
-    for (let y = 0; y < 10; y++) {
-      for (let x = 0; x < 10; x++) {
-        const d = edge(x, y);
-        if (d === 0) px(x, y, '#140d08');
-        else if (d === 1) px(x, y, x <= y ? '#7a5232' : '#5c3d24');
-        else if (d === 2) px(x, y, '#3b2716');
-        else if (d === 3) px(x, y, '#a8782a');
-        else if (d === 4) px(x, y, '#2b1d14');
-      }
-    }
-    // Clavos de hierro en las esquinas.
-    for (const [cx, cy] of [
-      [1, 1],
-      [7, 1],
-      [1, 7],
-      [7, 7],
-    ]) {
-      px(cx, cy, '#5a5f6c');
-      px(cx + 1, cy, '#3e424c');
-      px(cx, cy + 1, '#3e424c');
-      px(cx + 1, cy + 1, '#24262c');
-    }
-  });
-}
-
-/**
- * Marco fino dorado (6×6, cortes de 3) para las tiras de la barra de arriba: contorno oscuro, filete de oro y
- * sombra por dentro, con un punto claro en cada esquina.
- */
-function giltFrame(): string {
-  return image(6, 6, (px) => {
-    for (let y = 0; y < 6; y++) {
-      for (let x = 0; x < 6; x++) {
-        const d = Math.min(x, y, 5 - x, 5 - y);
-        if (d === 0) px(x, y, '#140d08');
-        else if (d === 1) px(x, y, x <= y ? '#c8963c' : '#a8782a');
-        else if (d === 2) px(x, y, '#2b1d14');
-      }
-    }
-    for (const [cx, cy] of [
-      [1, 1],
-      [4, 1],
-      [1, 4],
-      [4, 4],
-    ])
-      px(cx, cy, '#f2dc6a');
-  });
-}
-
-/** Marco del pergamino: contorno marrón y el borde algo tostado. */
-function parchmentFrame(): string {
-  return image(6, 6, (px) => {
-    for (let y = 0; y < 6; y++) {
-      for (let x = 0; x < 6; x++) {
-        const d = Math.min(x, y, 5 - x, 5 - y);
-        if (d === 0) px(x, y, '#2b1d14');
-        else if (d === 1) px(x, y, '#9a7a4a');
-        else if (d === 2) px(x, y, '#c8b48a');
-      }
-    }
-  });
-}
-
-/** Botón biselado (8×8, cortes de 4): luz arriba a la izquierda, sombra abajo a la derecha y un filete de color. */
-function buttonFrame(accent: string, rim = '#140d08'): string {
-  return image(8, 8, (px) => {
-    for (let y = 0; y < 8; y++) {
-      for (let x = 0; x < 8; x++) {
-        const d = Math.min(x, y, 7 - x, 7 - y);
-        if (d === 0) px(x, y, rim);
-        else if (d === 1) px(x, y, accent);
-        else if (d === 2) px(x, y, x + y < 7 ? '#8a6440' : '#2b1d14');
-      }
+/** Filetes de latón y esquinas remachadas (nueve cortes, centro transparente). */
+function brassFrame(thin: boolean): string {
+  // Un píxel entre las dos esquinas para poder estirar cada lado.
+  const size = thin ? 7 : 13;
+  return image(size, size, (px) => {
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const dx = Math.min(x, size - 1 - x);
+      const dy = Math.min(y, size - 1 - y);
+      const shade = Math.min(dx, dy);
+      if (shade === (size >> 1)) continue;
+      const lit = y + x < size - 1;
+      const tones = ['#050d18', lit ? '#d2ac64' : '#866033', '#0b1522', '#31445b', '#1d2d40', '#896e46'];
+      px(x, y, tones[shade]);
+      if (dx === 1 && dy === 1) px(x, y, '#fff3ba');
+      if (!thin && dx + dy === 7 && shade >= 2) px(x, y, '#eab95f');
+      if (!thin && dx === 3 && dy === 3) px(x, y, '#ffefae');
     }
   });
 }
@@ -369,17 +284,10 @@ export interface Skin {
 /** Genera la piel y la aplica como variables CSS en `root`. */
 export function applySkin(root: HTMLElement): Skin {
   const vars: Record<string, string> = {
-    '--tex-wood': `url(${woodTile(['#24180f', '#3b2716', '#4a3220'], 0x3d)})`,
-    '--tex-wood-light': `url(${woodTile(['#3b2716', '#5c3d24', '#6e4a2c'], 0x5e)})`,
+    '--weave': `url(${weave()})`,
     '--tex-parchment': `url(${parchmentTile()})`,
-    '--frame-wood': `url(${woodFrame()})`,
-    '--frame-parchment': `url(${parchmentFrame()})`,
-    '--frame-gilt': `url(${giltFrame()})`,
-    '--btn': `url(${buttonFrame('#5c3d24')})`,
-    '--btn-eco': `url(${buttonFrame('#c8963c')})`,
-    '--btn-mil': `url(${buttonFrame('#b8402a')})`,
-    '--btn-tech': `url(${buttonFrame('#4a7ac8')})`,
-    '--btn-hover': `url(${buttonFrame('#f2dc6a', '#e3b23c')})`,
+    '--frame-brass': `url(${brassFrame(false)})`,
+    '--frame-gilt': `url(${brassFrame(true)})`,
     '--icon-music': `url(${iconUrl(ICONS.music)})`,
     '--icon-menu': `url(${iconUrl(ICONS.menu)})`,
     '--icon-sound': `url(${iconUrl(ICONS.sound)})`,

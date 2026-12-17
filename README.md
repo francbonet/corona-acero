@@ -33,7 +33,7 @@ Para pescar, selecciona un aldeano y pulsa **R** para construir un embarcadero e
 
 El botón **Economía**, en la barra superior de recursos, muestra los trabajadores asignados a cada tarea. Pulsa una fila para seleccionar a sus aldeanos o barcas. **Esc** cierra el panel.
 
-La galería de unidades está en http://localhost:5173/galeria.html: todas las figuras con sus animaciones, direcciones y colores.
+La [Galería del reino](http://localhost:5173/galeria.html) reúne animaciones, retratos y las fichas de los edificios por corona y era. También se abre desde el menú principal.
 
 Con parámetros en la URL la partida empieza directamente, sin pasar por el menú (útil para probar y para compartir un mapa):
 - `?seed=burgos` para otro mapa.
@@ -160,7 +160,7 @@ src/
             asedio, comercio y victoria (sin Pixi ni DOM)
   game/     lado del jugador: selección, panel de órdenes, clic derecho, escenario inicial
   render/   geometría isométrica, cámara, arte generado (figuras, edificios, terreno, recursos) y render con PixiJS
-  gallery/  galería de unidades (galeria.html): todas las figuras, animaciones y direcciones
+  gallery/  Galería del reino (galeria.html) con animaciones, retratos y edificios
   input/    cámara, selección y órdenes con el ratón
   ui/       HUD con Preact (barra de recursos, selección, panel de órdenes) e iconos
 electron/   proceso principal de la versión de escritorio (Electron) e icono de la ventana

@@ -1,13 +1,12 @@
 import { Rectangle, Texture } from 'pixi.js';
 import type { Resource } from '../data/resources';
-import type { UnitType } from '../data/units';
+import { UnitType } from '../data/units';
 import { type FrameRect, recolorTeam } from './assets/aseprite';
 import type { UnitOverride } from './assets/overrides';
 import { TEAM_COLORS } from './palette';
-import { UNIT_DEFS } from '../data/units';
+import { portrait } from './portraits';
 import { type CardImage, ICON_SIZE, backdrop, stamp } from './icon-card';
 import { type AnimName, type AnimSpec, Job, type UnitModel, unitModel } from './rig/catalog';
-import { HEAD_TOP } from './rig/models';
 import { rampsFor, teamRamp } from './rig/materials';
 import { type Direction, type RasterResult, opaqueBounds, rasterize, transformPrims, yaw } from './rig/raster';
 
@@ -80,7 +79,7 @@ export interface UnitArt {
   hitbox(type: UnitType): { readonly halfW: number; readonly height: number };
   readonly ringSmall: Texture;
   readonly ringBig: Texture;
-  /** Retrato (de tres cuartos, en reposo) como data URL, para el HUD. */
+  /** Retrato o figura completa como data URL, para el HUD. */
   icon(type: UnitType, player: number): string;
   /** El mismo retrato como lienzo (para componer iconos de tecnologías). */
   iconCanvas(type: UnitType, player: number): HTMLCanvasElement;
@@ -108,8 +107,6 @@ export function drawUnitFrame(m: UnitModel, team: readonly [string, string, stri
   return rasterize(prims, dir, { width: cell, height: cell, originX: m.originX * k, originY: m.originY * k, ramps: rampsFor(team), scale: k });
 }
 
-/** Escala de los retratos en plano medio (de la cabeza a la cadera) y la máxima de los de cuerpo entero. */
-const BUST_SCALE = 3.2;
 const FULL_SCALE = 2.2;
 
 /** Encaja una figura entera en la tarjeta: centrada y con los pies cerca del borde de abajo. */
@@ -124,36 +121,13 @@ function fitOnCard(card: CardImage, render: (k: number) => RasterResult): void {
   stamp(card, r, Math.round(ICON_SIZE / 2 - (b.x0 + b.x1 + 1) / 2), ICON_SIZE - 3 - b.y1);
 }
 
-/**
- * Retrato de una unidad generada en su tarjeta (44×44, con el paisaje detrás): la gente a pie en plano medio,
- * con la cara centrada y el casco o el sombrero a la vista; caballería, asedio y animales, enteros.
- */
+// Las personas tienen un retrato propio. Los animales, carros y barcos se ven enteros.
 export function unitCard(type: UnitType, m: UnitModel, team: readonly [string, string, string]): CardImage {
-  const card = backdrop('field');
-  const def = UNIT_DEFS[type];
-  const bust = !m.bigRing && def.pop > 0;
-  if (!bust) {
-    fitOnCard(card, (k) => drawUnitFrame(m, team, 'idle', 'SW', 0, 0, Job.None, k));
-    return card;
-  }
-  const k = BUST_SCALE;
-  // Los tiradores, apuntando: en reposo el cuerpo tapa el arco o la ballesta.
-  const attack = def.classes.includes('archer') ? m.anims.find((a) => a.name === 'attack') : undefined;
-  const ready = attack ? Math.max(0, (attack.impactFrame ?? 2) - 1) : 0;
-  const r = drawUnitFrame(m, team, attack ? 'attack' : 'idle', 'SW', ready, 0, Job.None, k);
-  const headTop = Math.round(m.originY * k - HEAD_TOP * k);
-  // Centro de la cabeza: los píxeles de la figura en la franja de la cara.
-  let x0 = Infinity;
-  let x1 = -Infinity;
-  for (let y = Math.max(0, headTop); y < Math.min(r.height, headTop + 4 * k); y++) {
-    for (let x = 0; x < r.width; x++) {
-      if (r.rgba[(y * r.width + x) * 4 + 3] === 0) continue;
-      x0 = Math.min(x0, x);
-      x1 = Math.max(x1, x);
-    }
-  }
-  const cx = x1 >= x0 ? (x0 + x1 + 1) / 2 : r.width / 2;
-  stamp(card, r, Math.round(ICON_SIZE / 2 - cx), 8 - headTop);
+  const bust = portrait(type, team);
+  if (bust) return bust;
+  const card = backdrop(type === UnitType.ScoutBoat || type === UnitType.FishingBoat ? 'water' : 'field', 26);
+  const deployed = m.anims.some((a) => a.name === 'ready');
+  fitOnCard(card, (k) => drawUnitFrame(m, team, deployed ? 'ready' : 'idle', 'SW', 0, 0, Job.None, k));
   return card;
 }
 
@@ -375,7 +349,7 @@ export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = n
       if (!canvas) {
         const m = modelOf(type);
         const p = clampPlayer(player);
-        // Retrato en su tarjeta: la figura generada en plano medio o entera; la de Aseprite, entera.
+        // Las hojas de Aseprite conservan el dibujo del artista.
         let card: CardImage;
         if (overrides.has(type)) {
           card = backdrop('field');

@@ -1,10 +1,11 @@
-import '@fontsource/pixelify-sans/400.css';
-import '@fontsource/pixelify-sans/600.css';
-import '@fontsource/silkscreen/400.css';
+import '../ui/theme.css';
 import './gallery.css';
+import { imageUrl, portraitUrl } from '../ui/card-url';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { BUILDING_DEFS } from '../data/buildings';
+import { BUILDING_DEFS, BuildingType } from '../data/buildings';
+import { FACTION_DEFS, Faction } from '../data/factions';
+import { buildingIcon } from '../render/building-art';
 import { ERA_DEFS } from '../data/eras';
 import { UNIT_DEFS, UNIT_TYPE_COUNT, type UnitType } from '../data/units';
 import { GameMap } from '../map/game-map';
@@ -14,7 +15,7 @@ import { TEAM_COLORS } from '../render/palette';
 import { type AnimName, JOB_NAMES, Job, type UnitModel, unitModel } from '../render/rig/catalog';
 import { mirror } from '../render/rig/raster';
 import { TerrainPainter } from '../render/terrain-art';
-import { DIR8, type Dir8, UNIT_DETAIL, drawUnitFrame, drawnDir, unitCard } from '../render/unit-art';
+import { DIR8, type Dir8, UNIT_DETAIL, drawUnitFrame, drawnDir } from '../render/unit-art';
 import { applySkin } from '../ui/skin';
 
 /**
@@ -87,13 +88,6 @@ function groundUrl(terrain: Terrain): string {
 }
 const GROUNDS: Partial<Record<Background, string>> = { Hierba: groundUrl(Terrain.Grass), Tierra: groundUrl(Terrain.Dirt) };
 
-function imageUrl(img: { width: number; height: number; rgba: Uint8ClampedArray }): string {
-  const canvas = document.createElement('canvas');
-  canvas.width = img.width;
-  canvas.height = img.height;
-  canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(img.rgba), img.width, img.height), 0, 0);
-  return canvas.toDataURL();
-}
 const RESOURCE_ICONS = (['food', 'wood', 'stone', 'gold'] as const).map((k) => imageUrl(renderResourceIcon(k)));
 const RESOURCE_NAMES = ['comida', 'madera', 'piedra', 'oro'];
 
@@ -117,18 +111,6 @@ function frameCanvas(type: UnitType, player: number, anim: AnimName, dir8: Dir8,
   canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(r.rgba), r.width, r.height), 0, 0);
   frameCache.set(key, canvas);
   return canvas;
-}
-
-/** Retrato del HUD (la tarjeta de 44×44) de una unidad y un jugador. */
-const portraitCache = new Map<string, string>();
-function portraitUrl(type: UnitType, player: number): string {
-  const key = `${type}:${player}`;
-  let url = portraitCache.get(key);
-  if (!url) {
-    url = imageUrl(unitCard(type, unitModel(type), TEAM_COLORS[player]));
-    portraitCache.set(key, url);
-  }
-  return url;
 }
 
 /** Sombra en el suelo como la de la partida (elipse 2:1 bajo los pies). */
@@ -177,11 +159,10 @@ interface Settings {
   readonly dir: DirMode;
 }
 
-function stageStyle(s: Settings, cell: number): Record<string, string> {
+function stageStyle(s: Settings, cell?: number): Record<string, string> {
   const ground = GROUNDS[s.bg];
   return {
-    width: `${cell * s.zoom}px`,
-    height: `${cell * s.zoom}px`,
+    ...(cell && { width: `${cell * s.zoom}px`, height: `${cell * s.zoom}px` }),
     backgroundImage: ground ? `url(${ground})` : 'none',
     backgroundSize: `${256 * s.zoom}px ${128 * s.zoom}px`,
   };
@@ -191,16 +172,32 @@ function stageStyle(s: Settings, cell: number): Record<string, string> {
 
 function Chip(props: { active: boolean; onClick: () => void; children: preact.ComponentChildren; title?: string }) {
   return (
-    <button type="button" class={`chip${props.active ? ' on' : ''}`} onClick={props.onClick} title={props.title}>
+    <button type="button" class={`chip${props.active ? ' on' : ''}`} onClick={props.onClick} title={props.title} aria-pressed={props.active}>
       {props.children}
     </button>
+  );
+}
+
+function CostLine({ cost }: { cost: readonly number[] }) {
+  if (!cost.some(Boolean)) return null;
+  return (
+    <div class="cost">
+      <dt>Coste</dt>
+      <dd>
+        {cost.map((amount, i) => amount > 0 && (
+          <span key={i} title={RESOURCE_NAMES[i]}>
+            <img src={RESOURCE_ICONS[i]} alt={RESOURCE_NAMES[i]} width={16} height={16} />
+            {amount}
+          </span>
+        ))}
+      </dd>
+    </div>
   );
 }
 
 function Stats({ type }: { type: UnitType }) {
   const d = UNIT_DEFS[type];
   const atk = d.attack;
-  const costs = d.cost.map((n, i) => (n > 0 ? i : -1)).filter((i) => i >= 0);
   return (
     <dl class="stats">
       <div>
@@ -226,19 +223,7 @@ function Stats({ type }: { type: UnitType }) {
         <dt>Velocidad</dt>
         <dd>{d.speed}</dd>
       </div>
-      {costs.length > 0 && (
-        <div class="cost">
-          <dt>Coste</dt>
-          <dd>
-            {costs.map((i) => (
-              <span key={i} title={RESOURCE_NAMES[i]}>
-                <img src={RESOURCE_ICONS[i]} alt={RESOURCE_NAMES[i]} width={16} height={16} />
-                {d.cost[i]}
-              </span>
-            ))}
-          </dd>
-        </div>
-      )}
+      <CostLine cost={d.cost} />
     </dl>
   );
 }
@@ -283,8 +268,8 @@ function UnitCard({ type, s, onSheet }: { type: UnitType; s: Settings; onSheet: 
         <h2>{def.name}</h2>
         {def.pop > 0 && <span class="era">{era}</span>}
       </header>
-      <div class={`stage bg-${s.bg}`} style={stageStyle(s, m.cell)}>
-        <canvas ref={canvasRef} width={m.cell * UNIT_DETAIL} height={m.cell * UNIT_DETAIL} style={{ width: `${m.cell * s.zoom}px`, height: `${m.cell * s.zoom}px` }} />
+      <div class={`stage bg-${s.bg}`} style={stageStyle(s)}>
+        <canvas ref={canvasRef} width={m.cell * UNIT_DETAIL} height={m.cell * UNIT_DETAIL} style={{ width: `${m.cell * s.zoom}px` }} />
       </div>
       <div class="chips" role="group" aria-label="Animación">
         {m.anims.map((a) => (
@@ -314,7 +299,7 @@ function UnitCard({ type, s, onSheet }: { type: UnitType; s: Settings; onSheet: 
       <p class="desc">{def.description}</p>
       <Stats type={type} />
       <footer>
-        {where && <span class="where">Se entrena en: {where}</span>}
+        {where && <span class="where">Se entrena en {where}</span>}
         <button type="button" class="btn" onClick={() => onSheet({ type, look, job })}>
           Ver hoja
         </button>
@@ -337,23 +322,31 @@ function Sheet({ open, s, onClose }: { open: SheetOpen; s: Settings; onClose: ()
   useEffect(() => {
     const host = ref.current;
     if (!host) return;
-    for (const cell of host.querySelectorAll<HTMLCanvasElement>('canvas[data-anim]')) {
-      const ctx = cell.getContext('2d');
-      if (!ctx) continue;
-      ctx.clearRect(0, 0, cell.width, cell.height);
-      drawShadow(ctx, m);
-      ctx.drawImage(frameCanvas(open.type, s.player, cell.dataset.anim as AnimName, cell.dataset.dir as Dir8, Number(cell.dataset.f), open.look, open.job), 0, 0);
-    }
+    // Las hojas más largas tienen más de 800 fotogramas. Pintar solo los que se acercan a la vista.
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const cell = entry.target as HTMLCanvasElement;
+        const ctx = cell.getContext('2d');
+        if (!ctx) continue;
+        drawShadow(ctx, m);
+        ctx.drawImage(frameCanvas(open.type, s.player, cell.dataset.anim as AnimName, cell.dataset.dir as Dir8, Number(cell.dataset.f), open.look, open.job), 0, 0);
+        observer.unobserve(cell);
+      }
+    }, { root: host, rootMargin: '200px' });
+    for (const cell of host.querySelectorAll('canvas[data-anim]')) observer.observe(cell);
+    return () => observer.disconnect();
   }, [open, s.player, zoom, m]);
+  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [onClose]);
+    const modal = dialog.current;
+    modal?.showModal();
+    return () => modal?.close();
+  }, []);
   const variant = [m.looks?.[open.look], m.jobs && open.job ? JOB_NAMES[open.job] : null].filter(Boolean).join(' · ');
   return (
-    <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <section class="sheet" role="dialog" aria-label={`Hoja de ${UNIT_DEFS[open.type].name}`}>
+    <dialog ref={dialog} class="sheet-backdrop" aria-label={`Hoja de ${UNIT_DEFS[open.type].name}`} onCancel={onClose} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <section class="sheet">
         <header>
           <h2>
             {UNIT_DEFS[open.type].name}
@@ -392,27 +385,58 @@ function Sheet({ open, s, onClose }: { open: SheetOpen; s: Settings; onClose: ()
           ))}
         </div>
       </section>
-    </div>
+    </dialog>
+  );
+}
+
+const MODES = ['Animaciones', 'Retratos', 'Edificios'] as const;
+
+function BuildingCard({ type, faction, era, player }: { type: BuildingType; faction: Faction; era: number; player: number }) {
+  const d = BUILDING_DEFS[type];
+  const icon = useMemo(() => imageUrl(buildingIcon(type, era, FACTION_DEFS[faction].architecture, TEAM_COLORS[player])), [type, era, faction, player]);
+  return (
+    <article class="card building">
+      <img class="portrait" src={icon} width={88} height={88} alt="" />
+      <div>
+        <h2>{d.name}</h2>
+        <p class="desc">{d.description}</p>
+        <dl class="stats">
+          <div><dt>Vida</dt><dd>{d.hp}</dd></div>
+          <CostLine cost={d.cost} />
+        </dl>
+      </div>
+    </article>
   );
 }
 
 function App() {
+  const [mode, setMode] = useState<(typeof MODES)[number]>('Animaciones');
+  const [faction, setFaction] = useState<Faction>(Faction.Castilla);
+  const [era, setEra] = useState(ERA_DEFS.length - 1);
   const [player, setPlayer] = useState(1);
   const [zoom, setZoom] = useState(4);
   const [bg, setBg] = useState<Background>('Hierba');
   const [dir, setDir] = useState<DirMode>('SW');
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [cat, setCat] = useState<Category>('Todas');
   const [sheet, setSheet] = useState<SheetOpen | null>(null);
   const s = useMemo(() => ({ player, zoom, bg, dir }), [player, zoom, bg, dir]);
-  clock.playing = playing;
+  const buildings = mode === 'Edificios';
+  const animated = mode === 'Animaciones';
+  clock.playing = animated && playing && !sheet;
   const units = UNITS.filter((t) => cat === 'Todas' || categoryOf(t) === cat);
   return (
     <>
       <header class="top">
         <div class="title">
-          <h1>Galería de unidades</h1>
-          <p>Corona y Acero · {UNITS.length} figuras con todas sus animaciones y direcciones</p>
+          <i class="royal-crest" aria-hidden="true" />
+          <h1>Galería del reino</h1>
+          <nav class="modes" aria-label="Vista de la galería">
+            {MODES.map((m) => (
+              <Chip key={m} active={mode === m} onClick={() => { setMode(m); window.scrollTo(0, 0); }}>{m}</Chip>
+            ))}
+          </nav>
+          <a class="btn" href="index.html">‹ Menú principal</a>
         </div>
         <div class="controls">
           <div class="group" role="group" aria-label="Color del jugador">
@@ -425,53 +449,83 @@ function App() {
                 style={{ background: c[1] }}
                 title={PLAYER_NAMES[i]}
                 aria-label={PLAYER_NAMES[i]}
+                aria-pressed={i === player}
                 onClick={() => setPlayer(i)}
               />
             ))}
           </div>
-          <div class="group" role="group" aria-label="Dirección">
-            <span class="label">Dirección</span>
-            {DIR8.map((d) => (
-              <Chip key={d} active={dir === d} onClick={() => setDir(d)} title={d}>
-                {DIR_ARROWS[d]}
-              </Chip>
-            ))}
-            <Chip active={dir === 'spin'} onClick={() => setDir('spin')} title="Girar por las 8 direcciones">
-              ⟳
-            </Chip>
-          </div>
-          <div class="group" role="group" aria-label="Zoom">
-            <span class="label">Zoom</span>
-            {ZOOMS.map((z) => (
-              <Chip key={z} active={zoom === z} onClick={() => setZoom(z)}>
-                ×{z}
-              </Chip>
-            ))}
-          </div>
-          <div class="group" role="group" aria-label="Fondo">
-            <span class="label">Fondo</span>
-            {BACKGROUNDS.map((b) => (
-              <Chip key={b} active={bg === b} onClick={() => setBg(b)}>
-                {b}
-              </Chip>
-            ))}
-          </div>
-          <button type="button" class="btn" onClick={() => setPlaying(!playing)}>
-            {playing ? 'Pausa' : 'Animar'}
-          </button>
+          {animated && (
+            <>
+              <div class="group" role="group" aria-label="Dirección">
+                <span class="label">Dirección</span>
+                {DIR8.map((d) => (
+                  <Chip key={d} active={dir === d} onClick={() => setDir(d)} title={d}>
+                    {DIR_ARROWS[d]}
+                  </Chip>
+                ))}
+                <Chip active={dir === 'spin'} onClick={() => setDir('spin')} title="Girar por las 8 direcciones">
+                  ⟳
+                </Chip>
+              </div>
+              <div class="group" role="group" aria-label="Zoom">
+                <span class="label">Zoom</span>
+                {ZOOMS.map((z) => (
+                  <Chip key={z} active={zoom === z} onClick={() => setZoom(z)}>
+                    ×{z}
+                  </Chip>
+                ))}
+              </div>
+              <div class="group" role="group" aria-label="Fondo">
+                <span class="label">Fondo</span>
+                {BACKGROUNDS.map((b) => (
+                  <Chip key={b} active={bg === b} onClick={() => setBg(b)}>
+                    {b}
+                  </Chip>
+                ))}
+              </div>
+              <button type="button" class="btn" onClick={() => setPlaying(!playing)}>
+                {playing ? 'Pausa' : 'Animar'}
+              </button>
+            </>
+          )}
+          {buildings && (
+            <>
+              <label class="group">
+                <span class="label">Reino</span>
+                <select value={faction} onChange={(e) => setFaction(Number(e.currentTarget.value) as Faction)}>
+                  {Object.values(Faction).map((f) => <option key={f} value={f}>{FACTION_DEFS[f].name}</option>)}
+                </select>
+              </label>
+              <div class="group" role="group" aria-label="Era">
+                <span class="label">Era</span>
+                {ERA_DEFS.map((d, i) => <Chip key={i} active={era === i} onClick={() => setEra(i)}>{d.name}</Chip>)}
+              </div>
+            </>
+          )}
         </div>
-        <nav class="tabs" aria-label="Categorías">
-          {VISIBLE_CATEGORIES.map((c) => (
-            <Chip key={c} active={cat === c} onClick={() => setCat(c)}>
-              {c}
-            </Chip>
-          ))}
-        </nav>
+        {!buildings && (
+          <nav class="tabs" aria-label="Categorías">
+            {VISIBLE_CATEGORIES.map((c) => (
+              <Chip key={c} active={cat === c} onClick={() => { setCat(c); window.scrollTo(0, 0); }}>
+                {c}
+              </Chip>
+            ))}
+          </nav>
+        )}
       </header>
-      <main class="grid">
-        {units.map((t) => (
-          <UnitCard key={t} type={t} s={s} onSheet={setSheet} />
-        ))}
+      <main class={`grid ${buildings ? 'structures' : animated ? 'units' : 'portraits'}`} data-zoom={zoom}>
+        {buildings
+          ? Object.values(BuildingType).filter((t) => (BUILDING_DEFS[t].era ?? 0) <= era).map((t) => (
+              <BuildingCard key={t} type={t} faction={faction} player={player} era={era} />
+            ))
+          : units.map((t) => animated ? (
+              <UnitCard key={t} type={t} s={s} onSheet={setSheet} />
+            ) : (
+              <button type="button" class="card bust" key={t} title="Ver hoja de animaciones" onClick={() => setSheet({ type: t, look: 0, job: Job.None })}>
+                <img class="portrait" src={portraitUrl(t, player)} width={88} height={88} alt="" />
+                <span>{UNIT_DEFS[t].name}</span>
+              </button>
+            ))}
       </main>
       {sheet && <Sheet open={sheet} s={s} onClose={() => setSheet(null)} />}
     </>

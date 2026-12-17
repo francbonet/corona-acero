@@ -295,19 +295,19 @@ describe('aldeanos', () => {
 });
 
 describe('retratos', () => {
-  it('son tarjetas de 44×44: la gente a pie en plano medio (la figura llena la tarjeta) y la caballería entera', async () => {
+  it('son tarjetas de 44×44: retratos a pie y a caballo y figuras enteras de asedio y fauna', async () => {
     const { unitCard } = await import('../src/render/unit-art');
     const { ICON_SIZE, backdrop } = await import('../src/render/icon-card');
-    const bg = backdrop('field').rgba;
-    const cover = (type: UnitType) => {
+    const bg = backdrop('portrait').rgba;
+    const cover = (type: UnitType, bg: Uint8ClampedArray) => {
       const c = unitCard(type, unitModel(type), TEAM_COLORS[1]);
       expect(c.width).toBe(ICON_SIZE);
       let n = 0;
       for (let i = 0; i < bg.length; i += 4) if (c.rgba[i] !== bg[i] || c.rgba[i + 1] !== bg[i + 1] || c.rgba[i + 2] !== bg[i + 2]) n++;
       return n / (ICON_SIZE * ICON_SIZE);
     };
-    for (const t of [UnitType.Villager, UnitType.Militia, UnitType.Archer, UnitType.Monk]) expect(cover(t), String(t)).toBeGreaterThan(0.3);
-    for (const t of [UnitType.Knight, UnitType.Trebuchet, UnitType.Sheep]) expect(cover(t), String(t)).toBeGreaterThan(0.08);
+    for (const t of [UnitType.Villager, UnitType.Militia, UnitType.Archer, UnitType.Monk, UnitType.Knight]) expect(cover(t, bg), String(t)).toBeGreaterThan(0.3);
+    for (const t of [UnitType.Trebuchet, UnitType.Sheep]) expect(cover(t, backdrop('field', 26).rgba), String(t)).toBeGreaterThan(0.08);
   });
 });
 

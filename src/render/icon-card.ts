@@ -1,13 +1,13 @@
 /**
  * Tarjetas de los iconos del HUD (docs/arte.md §7): cuadrados de 44×44 píxeles que el icono llena entero, con un
- * fondo pintado en pixel art. Las unidades y los edificios van sobre un paisaje (cielo, lomas lejanas y hierba);
- * las tecnologías y las acciones, sobre un fondo oscuro con su glifo a doble tamaño. Todo es puro (píxeles
+ * fondo pintado en pixel art. Retratos a contraluz y miniaturas de edificios, fauna y máquinas sobre tierra o agua.
+ * Las tecnologías y las acciones, sobre un fondo oscuro con su glifo a doble tamaño. Todo es puro (píxeles
  * RGBA), así que se prueba en Node; el HUD lo pasa a data URLs.
  */
 
 export const ICON_SIZE = 44;
 
-export type Backdrop = 'field' | 'dark';
+export type Backdrop = 'field' | 'water' | 'portrait' | 'dark';
 
 export interface CardImage {
   readonly width: number;
@@ -22,10 +22,12 @@ const hex = (h: string): RGB => {
 };
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-const SKY = ['#5f8fbf', '#7aa6cf', '#9cc0dd', '#c3d8e6', '#e3e6d6'].map(hex);
-const HILLS = ['#4f7a66', '#628a72'].map(hex);
-const GRASS = ['#2f6a2c', '#3e7a35', '#4f8a3c', '#64a04a'].map(hex);
-const DARK = ['#120c08', '#1e140c', '#2b1d14', '#3b2716', '#4a3220'].map(hex);
+const SKY = ['#376589', '#65a3b4', '#a6cfc6', '#ffdf9a', '#fff4bd'].map(hex);
+const HILLS = ['#316164', '#568577'].map(hex);
+const GRASS = ['#163b42', '#286151', '#659343', '#bed463'].map(hex);
+const SEA = ['#193f6d', '#2a688b', '#338c9f', '#7ad6cd'].map(hex);
+const DARK = ['#09121e', '#142436', '#1d3448', '#284761', '#40647a'].map(hex);
+const HALO = ['#1a263e', '#4f4040', '#965533', '#d58437', '#ffcb63', '#fff1aa'].map(hex);
 
 /** Ruido fijo de 0 a 1 por píxel. */
 function noise(x: number, y: number): number {
@@ -48,8 +50,13 @@ export function backdrop(kind: Backdrop, horizon = 32): CardImage {
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
       let c: RGB;
-      if (kind === 'dark') {
-        // Fondo oscuro con un halo cálido en el centro.
+      if (kind === 'portrait') {
+        // Contraluz ámbar y destellos escalonados.
+        const d = Math.hypot(x - 19, y - 22);
+        const ray = Math.cos(Math.atan2(y - 22, x - 19) * 18);
+        c = ramp(HALO, 1.65 - d / 18 + ray * 0.045, x, y);
+      } else if (kind === 'dark') {
+        // Fondo oscuro con un halo azul en el centro.
         const d = Math.hypot(x + 0.5 - S / 2, y + 0.5 - S / 2) / (S * 0.62);
         c = ramp(DARK, 1 - d, x, y);
       } else {
@@ -57,7 +64,9 @@ export function backdrop(kind: Backdrop, horizon = 32): CardImage {
         const hill = horizon - 5 + Math.round(Math.sin(x * 0.23) * 1.5 + Math.sin(x * 0.61 + 1) * 1);
         if (y >= horizon) {
           const t = 1 - (y - horizon) / Math.max(1, S - horizon);
-          c = ramp(GRASS, 0.35 + t * 0.55 + (noise(x, y) - 0.5) * 0.35, x, y);
+          const water = kind === 'water';
+          const grain = water ? noise(x >> 2, y) : noise(x, y);
+          c = ramp(water ? SEA : GRASS, 0.18 + t * 0.7 + (grain - 0.5) * 0.45, x, y);
         } else if (y >= hill) {
           c = HILLS[y - hill < 2 ? 1 : 0];
         } else {
@@ -102,4 +111,19 @@ export function glyphCard(img: CardImage): CardImage {
   const scale = img.width * 2 <= ICON_SIZE - 6 && img.height * 2 <= ICON_SIZE - 6 ? 2 : 1;
   stamp(card, img, Math.floor((ICON_SIZE - img.width * scale) / 2), Math.floor((ICON_SIZE - img.height * scale) / 2), scale);
   return card;
+}
+
+/** Capas de píxel art a tamaño real. Los espacios dejan ver el dibujo inferior. */
+export function paintMotif(card: CardImage, x: number, y: number, art: string, colors: Readonly<Record<string, string>>): void {
+  const palette = new Map<string, RGB>();
+  const rows = art.replace(/^\n/, '').split('\n');
+  for (let j = 0; j < rows.length; j++) {
+    if (y + j < 0 || y + j >= card.height) continue;
+    for (let i = 0; i < rows[j].length; i++) {
+      const key = rows[j][i];
+      if (key === ' ' || x + i < 0 || x + i >= card.width) continue;
+      if (!palette.has(key)) palette.set(key, hex(colors[key]));
+      card.rgba.set(palette.get(key)!, ((y + j) * card.width + x + i) * 4);
+    }
+  }
 }

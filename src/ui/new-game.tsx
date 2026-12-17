@@ -7,6 +7,7 @@ import { DEFAULT_MATCH, type FactionChoice, MAP_SIZES, MAP_SIZE_ORDER, MAX_RIVAL
 import { EUROPE_CAPITALS, projectLonLat } from '../map/europe';
 import type { MatchLandscape } from '../map/landscapes';
 import { TEAM_COLORS } from '../render/palette';
+import { portraitUrl } from './card-url';
 import { mapThumbUrl, shieldUrl } from './heraldry-icons';
 import type { MenuDeps, MenuScreen } from './menu';
 
@@ -44,12 +45,6 @@ export function randomSeed(): string {
   return `${a[r(a.length)]}-${b[r(b.length)]}-${r(90) + 10}`;
 }
 
-/** Texto con las cifras en Silkscreen (en Pixelify el 5 parece una S). */
-function WithNumbers({ text }: { text: string }) {
-  const parts = text.split(/(\d+(?:[.,]\d+)?)/);
-  return <>{parts.map((p, i) => (i % 2 === 1 ? <span class="ng-num" key={i}>{p}</span> : p))}</>;
-}
-
 function Shield({ f, size }: { f: FactionChoice; size: 1 | 2 | 3 }) {
   return <img class="ng-shield" src={shieldUrl(f)} width={20 * size} height={22 * size} alt="" />;
 }
@@ -70,7 +65,7 @@ function FactionCard({ f, europe }: { f: FactionChoice; europe: boolean }) {
   const def = FACTION_DEFS[f];
   return (
     <div class="ng-card">
-      <Shield f={f} size={3} />
+      <img class="ng-unique" src={portraitUrl(def.uniqueUnit, 1)} alt={UNIT_DEFS[def.uniqueUnit].name} />
       <div class="ng-card-body">
         <h3>{def.name}</h3>
         <p class="ng-card-line">
@@ -81,7 +76,7 @@ function FactionCard({ f, europe }: { f: FactionChoice; europe: boolean }) {
         <ul class="ng-bonus">
           {def.bonusText.map((t) => (
             <li key={t}>
-              <WithNumbers text={t} />
+              {t.replaceAll(' %', '\u00a0%')}
             </li>
           ))}
         </ul>

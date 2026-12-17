@@ -1,6 +1,3 @@
-import '@fontsource/pixelify-sans/400.css';
-import '@fontsource/pixelify-sans/600.css';
-import '@fontsource/silkscreen/400.css';
 import './hud.css';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
@@ -51,6 +48,7 @@ export interface HudHandlers {
   cancelQueued(index: number): void;
   /** Derribar el edificio seleccionado (o cancelar sus cimientos). */
   demolish(): void;
+  town(): void;
   idle(): void;
   selectGroup(ids: readonly number[]): void;
   toggleEconomy(): void;
@@ -65,7 +63,7 @@ export interface HudHandlers {
 }
 
 /** En estos botones, espacio activa el control en vez de saltar al último ataque. */
-function economyKeyDown(e: KeyboardEvent): void {
+function buttonKeyDown(e: KeyboardEvent): void {
   if (e.code === 'Space') e.stopPropagation();
 }
 
@@ -76,12 +74,12 @@ function ResourceBar({ s, h }: { s: HudSnapshot; h: HudHandlers }) {
       {s.resources.map((r) => (
         <span class="hud-res" title={r.name} key={r.name}>
           <PixelIcon src={r.icon} w={24} h={24} />
-          {r.amount}
+          <span><small>{r.name}</small>{r.amount}</span>
         </span>
       ))}
       <span class={`hud-res hud-pop ${s.pop.used >= s.pop.cap ? 'hud-warn' : ''}`} title="Población">
         <PixelIcon src={s.pop.icon} w={24} h={24} />
-        {s.pop.used}/{s.pop.cap}
+        <span><small>Población</small>{s.pop.used}/{s.pop.cap}</span>
       </span>
       <button class={`hud-idle ${s.idle > 0 ? 'hud-idle-on' : ''}`} onClick={() => h.idle()} title="Aldeano ocioso (.)" aria-label={`Aldeanos ociosos: ${s.idle}`}>
         <i class="hud-ico hud-ico-idle" />
@@ -92,7 +90,7 @@ function ResourceBar({ s, h }: { s: HudSnapshot; h: HudHandlers }) {
         type="button"
         class="hud-icon-btn hud-economy-toggle"
         onClick={h.toggleEconomy}
-        onKeyDown={economyKeyDown}
+        onKeyDown={buttonKeyDown}
         aria-label="Economía"
         aria-expanded={s.economy !== null}
         aria-controls={s.economy ? 'hud-economy' : undefined}
@@ -107,7 +105,7 @@ function ResourceBar({ s, h }: { s: HudSnapshot; h: HudHandlers }) {
 
 function EconomyPanel({ rows, h }: { rows: readonly EconomyRow[]; h: HudHandlers }) {
   return (
-    <section id="hud-economy" class="hud-economy hud-float hud-strip" aria-label="Asignación de trabajadores" onKeyDown={economyKeyDown}>
+    <section id="hud-economy" class="hud-economy hud-float hud-strip" aria-label="Asignación de trabajadores" onKeyDown={buttonKeyDown}>
       <div class="hud-economy-head">
         <h2>Economía</h2>
         <span>Unidades</span>
@@ -139,6 +137,7 @@ function SystemBar({ s, h }: { s: HudSnapshot; h: HudHandlers }) {
     <div class="hud-sys-bar hud-float hud-strip">
       {/* En pantallas estrechas, la era con su nombre corto (hud.css). */}
       <span class="hud-era" title={s.era}>
+        <i class="royal-crest" aria-hidden="true" />
         <span class="hud-wide">{s.era}</span>
         <span class="hud-narrow">{s.eraShort}</span>
       </span>
@@ -186,6 +185,24 @@ function Kingdoms({ s }: { s: HudSnapshot }) {
   );
 }
 
+function Shortcuts({ s, h }: { s: HudSnapshot; h: HudHandlers }) {
+  if (!s.shortcuts) return null;
+  return (
+    <nav class="hud-quick hud-float" aria-label="Accesos rápidos" onKeyDown={buttonKeyDown}>
+      <button onClick={h.town} disabled={!s.shortcuts.hasTown} title="Ir al centro de la villa (H)">
+        <PixelIcon src={s.shortcuts.town} w={44} h={44} />
+        <span>Centro de la villa</span>
+        <kbd>H</kbd>
+      </button>
+      <button onClick={h.idle} disabled={!s.idle} title="Seleccionar el siguiente aldeano ocioso (.)">
+        <PixelIcon src={s.shortcuts.villager} w={44} h={44} />
+        <span>Aldeano ocioso</span>
+        <kbd>.</kbd>
+      </button>
+    </nav>
+  );
+}
+
 function SelectionPanel({ v, h }: { v: SelectionView | null; h: HudHandlers }) {
   if (!v) return null;
   return (
@@ -195,7 +212,7 @@ function SelectionPanel({ v, h }: { v: SelectionView | null; h: HudHandlers }) {
       </div>
       <div class="hud-details">
         <div class="hud-title-row">
-          <div class="hud-title">
+          <div class="hud-title" title={v.title}>
             {v.title}
             {v.owner && <span class="hud-owner"> · {v.owner}</span>}
           </div>
@@ -215,7 +232,7 @@ function SelectionPanel({ v, h }: { v: SelectionView | null; h: HudHandlers }) {
           )}
         </div>
         {v.hp && (
-          <div class="hud-bar hud-hp" title={`Vida ${v.hp.cur}/${v.hp.max}`}>
+          <div class={`hud-bar hud-hp ${v.hp.cur <= v.hp.max * 0.3 ? 'hud-critical' : ''}`} title={`Vida ${v.hp.cur}/${v.hp.max}`}>
             <div style={{ width: `${(100 * v.hp.cur) / Math.max(1, v.hp.max)}%` }} />
             <span>
               {v.hp.cur}/{v.hp.max}
@@ -262,7 +279,7 @@ function SelectionPanel({ v, h }: { v: SelectionView | null; h: HudHandlers }) {
           </div>
           <div class="hud-queue">
             {v.queue.map((q, i) => (
-              <button class={`hud-queue-item ${i === 0 ? 'hud-queue-first' : ''}`} key={i} onClick={() => h.cancelQueued(i)} title={`${q.name} · clic para cancelar`}>
+              <button class={`hud-queue-item ${i === 0 ? 'hud-queue-first' : ''}`} key={i} onClick={() => h.cancelQueued(i)} title={`${q.name} · clic para cancelar`} aria-label={`Cancelar ${q.name}`}>
                 <PixelIcon src={q.icon} w={44} h={44} />
                 {i === 0 && <div class="hud-queue-bar" style={{ width: `${Math.floor(100 * q.progress)}%` }} />}
               </button>
@@ -277,7 +294,7 @@ function SelectionPanel({ v, h }: { v: SelectionView | null; h: HudHandlers }) {
           </div>
           <div class="hud-groups">
             {v.groups.map((g) => (
-              <button class="hud-group" key={g.name} onClick={() => h.selectGroup(g.ids)} title={g.name}>
+              <button class="hud-group" key={g.name} onClick={() => h.selectGroup(g.ids)} title={g.name} aria-label={g.name}>
                 <PixelIcon src={g.icon} w={44} h={44} />
                 <span>{g.ids.length}</span>
               </button>
@@ -292,19 +309,22 @@ function SelectionPanel({ v, h }: { v: SelectionView | null; h: HudHandlers }) {
 function Tooltip({ b }: { b: ButtonView }) {
   return (
     <div class="hud-tooltip hud-float">
-      <div class="hud-title">
-        {b.label} <span class="hud-key">({b.hotkey})</span>
-      </div>
-      {b.cost.length > 0 && (
-        <div class="hud-cost">
-          {b.cost.map((c, i) => (
-            <span class={c.missing ? 'hud-warn' : ''} key={i}>
-              <PixelIcon src={c.icon} w={24} h={24} />
-              {c.amount}
-            </span>
-          ))}
+      <div class="hud-tooltip-head">
+        <PixelIcon src={b.icon} w={44} h={44} />
+        <div>
+          <div class="hud-title">{b.label} <span class="hud-key">({b.hotkey})</span></div>
+          {b.cost.length > 0 && (
+            <div class="hud-cost">
+              {b.cost.map((c, i) => (
+                <span class={c.missing ? 'hud-warn' : ''} key={i}>
+                  <PixelIcon src={c.icon} w={16} h={16} />
+                  {c.amount}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </div>
       <div class="hud-line">{b.description}</div>
       {b.reason && <div class="hud-line hud-warn">{b.reason}</div>}
     </div>
@@ -313,7 +333,8 @@ function Tooltip({ b }: { b: ButtonView }) {
 
 function CommandCard({ buttons, h }: { buttons: readonly (ButtonView | null)[]; h: HudHandlers }) {
   const [hover, setHover] = useState(-1);
-  const hovered = hover >= 0 ? buttons[hover] : null;
+  const [focus, setFocus] = useState(-1);
+  const hovered = buttons[hover >= 0 ? hover : focus];
   return (
     <div class="hud-cmd">
       {hovered && <Tooltip b={hovered} />}
@@ -322,6 +343,11 @@ function CommandCard({ buttons, h }: { buttons: readonly (ButtonView | null)[]; 
           <button
             key={slot}
             class={`hud-btn hud-cat-${b.category} ${b.enabled ? '' : 'hud-btn-off'} ${b.active ? 'hud-btn-active' : ''} ${b.hint ? 'hud-btn-hint' : ''}`}
+            aria-label={b.label}
+            aria-disabled={!b.enabled}
+            onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setFocus(slot); }}
+            onBlur={() => setFocus(-1)}
+            onKeyDown={buttonKeyDown}
             onClick={() => h.press(slot)}
             onMouseEnter={() => setHover(slot)}
             onMouseLeave={() => setHover(-1)}
@@ -401,6 +427,7 @@ function Hud({ s, h }: { s: HudSnapshot; h: HudHandlers }) {
       {s.gameOver && (
         <div class="hud-gameover">
           <div class={`hud-gameover-box hud-float ${s.gameOver.won ? 'hud-won' : 'hud-lost'}`}>
+            <i class="royal-crest" aria-hidden="true" />
             <div class="hud-gameover-title">{s.gameOver.title}</div>
             <div class="hud-line">{s.gameOver.text}</div>
             <div class="hud-gameover-actions">
@@ -417,10 +444,12 @@ function Hud({ s, h }: { s: HudSnapshot; h: HudHandlers }) {
       {/* Abajo, paneles flotantes: órdenes y selección a la izquierda, minimapa a la derecha. */}
       <div class="hud-bottom">
         {/* Consola: la rejilla de órdenes y la selección, en un mismo marco. */}
-        <div class="hud-console hud-float">
-          <CommandCard buttons={s.buttons} h={h} />
-          <SelectionPanel v={s.selection} h={h} />
-        </div>
+        {s.shortcuts ? <Shortcuts s={s} h={h} /> : (
+          <div class="hud-console hud-float">
+            {s.buttons.some(Boolean) && <CommandCard buttons={s.buttons} h={h} />}
+            <SelectionPanel v={s.selection} h={h} />
+          </div>
+        )}
         <div class="hud-bottom-gap" />
         <div class="hud-map hud-float">
           <canvas id="minimap" class="hud-minimap" title="Minimapa: clic para mover la cámara, clic derecho para mover las unidades" />

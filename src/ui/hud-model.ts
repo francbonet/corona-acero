@@ -24,6 +24,7 @@ export interface HudSnapshot {
   readonly eraShort: string;
   readonly clock: string;
   readonly idle: number;
+  readonly shortcuts: { readonly town: string; readonly villager: string; readonly hasTown: boolean } | null;
   readonly economy: readonly EconomyRow[] | null;
   readonly selection: SelectionView | null;
   readonly buttons: readonly (ButtonView | null)[];
@@ -147,7 +148,8 @@ export function buildSnapshot(client: GameClient, icons: Icons, audio = { music:
           hotkey: b.hotkey,
           label: b.label,
           description: b.description,
-          icon: icons.of(b.icon, P),
+          // La orden conserva el tipo base. El retrato refleja las mejoras ya investigadas.
+          icon: icons.of(b.icon.kind === 'unit' ? { kind: 'unit', type: sim.stats.trainedType(P, b.icon.type) } : b.icon, P),
           hint: extra.hint?.(b.icon) ?? false,
           cost: (b.cost ?? [])
             .map((amount, r) => ({ icon: icons.resource(r), amount, missing: sim.players.get(P, r as Resource) < amount }))
@@ -160,7 +162,13 @@ export function buildSnapshot(client: GameClient, icons: Icons, audio = { music:
         }
       : null,
   );
+  const selection = selectionView(client, icons);
   return {
+    shortcuts: selection ? null : {
+      town: icons.of({ kind: 'building', type: BuildingType.TownCenter }, P),
+      villager: icons.of({ kind: 'unit', type: UnitType.Villager }, P),
+      hasTown: !!client.townCenter(),
+    },
     resources: [0, 1, 2, 3].map((r) => ({
       name: RESOURCE_NAMES[r as Resource],
       amount: sim.players.get(P, r as Resource),
@@ -186,7 +194,7 @@ export function buildSnapshot(client: GameClient, icons: Icons, audio = { music:
     clock: `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`,
     idle: client.idleVillagers().length,
     economy: extra.economyOpen ? economyView(client, icons) : null,
-    selection: selectionView(client, icons),
+    selection,
     buttons,
     notices: client.activeNotices(),
     hint:
@@ -301,7 +309,7 @@ function selectionView(client: GameClient, icons: Icons): SelectionView | null {
             return { icon: icons.tech(tech, owner), name: TECH_DEFS[tech].name, progress: i === 0 ? e.trainProgress[id] / researchTicks(sim, tech) : 0 };
           }
           const unit = sim.stats.trainedType(owner, item as UnitType);
-          return { icon: icons.unit(item as UnitType, owner), name: UNIT_DEFS[unit].name, progress: i === 0 ? e.trainProgress[id] / trainTicks(sim, unit) : 0 };
+          return { icon: icons.unit(unit, owner), name: UNIT_DEFS[unit].name, progress: i === 0 ? e.trainProgress[id] / trainTicks(sim, unit) : 0 };
         });
         if (isTechItem(q[0])) queueStatus = `Investigando: ${queue[0].name}`;
         else if (!e.trainStarted[id] && !sim.players.hasRoom(owner, UNIT_DEFS[q[0] as UnitType].pop)) queueStatus = 'Esperando: faltan casas';

@@ -16,7 +16,7 @@ import { shieldUrl } from './heraldry-icons';
 
 const RESOURCE_KEYS: readonly ResourceIconKind[] = ['food', 'wood', 'stone', 'gold'];
 
-/** Iconos del HUD como data URLs, generados una vez a partir del arte provisional. */
+/** Iconos del HUD como data URLs, generados una vez a partir del arte del juego. */
 export class Icons {
   private readonly cache = new Map<string, string>();
 
@@ -166,8 +166,7 @@ function levelOf(tech: TechType): number {
 }
 
 /**
- * Añade al icono el numeral del nivel (abajo a la derecha) o la flecha de mejora (arriba a la derecha), en oro
- * con contorno; a doble tamaño en las tarjetas grandes, para que se lean.
+ * Reserva la esquina superior derecha para el nivel o la flecha de mejora. La tecla queda debajo.
  */
 function withMark(base: HTMLCanvasElement, mark: 'arrow' | number): HTMLCanvasElement {
   if (!mark) return base;
@@ -180,16 +179,16 @@ function withMark(base: HTMLCanvasElement, mark: 'arrow' | number): HTMLCanvasEl
   const { canvas, ctx } = createCanvas(w, h);
   ctx.drawImage(base, Math.floor((w - base.width) / 2), h - base.height);
   const ox = w - (mw + 2) * k;
-  const oy = mark === 'arrow' ? 0 : h - (mh + 2) * k;
-  const on = (x: number, y: number) => y >= 0 && y < mh && x >= 0 && x < mw && rows[y][x] !== '.';
+  const oy = 0;
+  ctx.fillStyle = '#091524';
+  ctx.fillRect(ox, oy, (mw + 2) * k, (mh + 2) * k);
   const dot = (x: number, y: number, color: string) => {
     ctx.fillStyle = color;
     ctx.fillRect(ox + (x + 1) * k, oy + (y + 1) * k, k, k);
   };
-  for (let y = -1; y <= mh; y++) {
-    for (let x = -1; x <= mw; x++) {
-      if (on(x, y)) dot(x, y, y === mh - 1 ? '#c8962a' : '#f2dc6a');
-      else if (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1) || on(x - 1, y - 1) || on(x + 1, y + 1) || on(x - 1, y + 1) || on(x + 1, y - 1)) dot(x, y, '#1a120c');
+  for (let y = 0; y < mh; y++) {
+    for (let x = 0; x < mw; x++) {
+      if (rows[y][x] !== '.') dot(x, y, y === mh - 1 ? '#d99c36' : '#ffde7a');
     }
   }
   return canvas;

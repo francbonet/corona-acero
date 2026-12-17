@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 50" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="gold" x2="0.35" y2="1">
+      <stop stop-color="#fffad3"/><stop offset=".38" stop-color="#ffd979"/><stop offset=".8" stop-color="#db8e35"/><stop offset="1" stop-color="#8f502c"/>
+    </linearGradient>
+    <g id="arm">
+      <!-- Espada -->
+      <path fill="#101321" d="M12 5l8 3 39 33-4 5L15 12z"/>
+      <path fill="#819fc2" d="M14 7l5 2 38 32-2 3-39-33z"/>
+      <path fill="#fff5d5" d="M14 7l5 2 38 32-1 1z"/>
+      <path fill="#92502c" d="M46 41l8-10 2 1-3 5 5 4 2-1 2 3-3 3-3-1-1-2-5-4-3 3z"/>
+      <path fill="url(#gold)" d="M45 40l9-10 2 2-9 10zM56 42l3-3 3 3-3 3z"/>
+      <!-- Ramas de laurel -->
+      <path fill="url(#gold)" d="M30 43l-9-2-7-4-4-5-3-8 2 1 3 7 4 4 6 4zM8 28l-5-4-1-5 5 3zM11 33l-7-3-2-4 6 2zM16 38l-8-1-4-4 7 1zM23 42l-9 1-5-3 9-1zM31 44l-7 3-6-2 8-2z"/>
+      <path fill="#ffe38b" d="M10 28l-1-7 2-4 2 5zM14 34l-2-6 2-4 2 6zM20 39l-4-6 1-5 4 5zM26 42l-4-6v-4l5 5z"/>
+    </g>
+  </defs>
+  <use href="#arm"/><use href="#arm" transform="translate(80 0) scale(-1 1)"/>
+  <!-- Escudo cuartelado -->
+  <path fill="#10121f" d="M23 13h34v11c0 12-9 21-17 25-8-4-17-13-17-25z"/>
+  <path fill="url(#gold)" d="M24 13h32v11c0 11-8 19-16 23-8-4-16-12-16-23z"/>
+  <path fill="#162643" d="M26 13h28v11c0 9-7 17-14 21-7-4-14-12-14-21z"/>
+  <path fill="#2a5295" d="M28 17h24v7c0 8-6 15-12 19-6-4-12-11-12-19z"/>
+  <path fill="#1c3666" d="M40 17h12v7c0 8-6 15-12 19z"/>
+  <path fill="#7ca6d4" d="M28 20h1v7l1 4-2-4z"/>
+  <!-- Flor de lis -->
+  <path fill="url(#gold)" d="M40 20l3 5-2 7h-2l-2-7zM39 32h-2l-2-3-2 1v-3l3-1 2 2zm2 0h2l2-3 2 1v-3l-3-1-2 2zM36 32h8v2h-8zm2 2h4l-2 5z"/>
+  <!-- Corona y gemas -->
+  <path fill="#201626" d="M21 5l10 4 2-7 4 5 3-7 3 7 4-5 2 7 10-4-4 14H25z"/>
+  <path fill="#ba4535" d="M26 10l8-5 6 6 6-6 8 5-2 5H28z"/>
+  <path fill="url(#gold)" d="M22 6l4 1 5 5h4l3-6-1-2 3-4 3 4-1 2 3 6h4l5-5 4-1-3 8H25z"/>
+  <path fill="#fff4b1" d="M23 6h3v3h-3zM39 2h2v3h-2zM54 6h3v3h-3zM25 13h30v1H25zM26 16h28v2H26z"/>
+  <path fill="#935026" d="M26 14h28v2H26z"/>
+  <path fill="#ffcc5c" d="M36 14l4-5 4 5-4 5zM28 14h3v2h-3zm21 0h3v2h-3z"/>
+  <path fill="#b82329" d="M37 14l3-3 3 3-3 3z"/>
+  <path fill="#ff9375" d="M39 12h2v2h-2z"/>
+</svg>

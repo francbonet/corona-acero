@@ -128,9 +128,9 @@ export class Minimap {
         continue;
       }
       if (!revealAll && !explored[tile]) {
-        data[o] = 12;
-        data[o + 1] = 8;
-        data[o + 2] = 6;
+        data[o] = 14;
+        data[o + 1] = 29;
+        data[o + 2] = 43;
         data[o + 3] = 255;
         continue;
       }
@@ -190,7 +190,7 @@ export class Minimap {
     const { width, height } = this.o.viewport();
     const a = this.o.camera.screenToWorld(0, 0, width, height);
     const b = this.o.camera.screenToWorld(width, height, width, height);
-    this.ctx.strokeStyle = '#ece6d6';
+    this.ctx.strokeStyle = '#ffdf86';
     this.ctx.lineWidth = 1;
     this.ctx.strokeRect(Math.round(a.x / 16 + this.offsetX) + 0.5, Math.round(a.y / 16) + 0.5, Math.round((b.x - a.x) / 16), Math.round((b.y - a.y) / 16));
   }
