@@ -47,8 +47,8 @@ Cada sprite usa **4 tonos reservados** (por ejemplo magentas puros, que no apare
 
 | Elemento | Huella | Ancho del lienzo | Alto aproximado |
 |---|---|---|---|
-| Unidad a pie | 1 casilla | 32 px | 32 px (figura de 16–22 px) |
-| Unidad a caballo | 1 casilla | 32 px | 32 px (figura de 22–28 px) |
+| Unidad a pie | 1 casilla | 48 px | 22–26 px más el arma |
+| Unidad a caballo | 1 casilla | 56 px | 27–33 px más la lanza |
 | Asedio | 1 casilla | 48 px | 40 px |
 | Árbol | 1 casilla | 32 px | 48 px |
 | Edificio 2×2 | 2×2 | 64 px | 64–72 px |
@@ -65,22 +65,23 @@ Cada sprite usa **4 tonos reservados** (por ejemplo magentas puros, que no apare
 
 | Animación | Fotogramas | Velocidad |
 |---|---|---|
-| Reposo | 2 | Lenta (500 ms) |
-| Desplazarse | 8 a pie, 24 al galope | Según lo que avanza (unos 100 ms a paso de aldeano) |
-| Atacar | 7 | Contacto o disparo sincronizado con la cadencia de la unidad |
+| Reposo a pie y a caballo | 8 | 315 ms |
+| Desplazarse | 16 a pie, 24 al galope | Según la distancia recorrida (40 ms a paso de aldeano) |
+| Atacar | 13 a pie y a caballo, 7 para fauna y asedio | Contacto o disparo sincronizado con la cadencia de la unidad |
 | Morir | 5 | 100 ms y se queda el cadáver |
-| Trabajar (aldeano: talar, minar, cosechar, construir) | 4 | 120 ms |
-| Cargar (aldeano con recurso a cuestas) | Andar con variante | 100 ms |
+| Talar, minar, cultivar, construir, recoger bayas y despiezar | 10 | 70–110 ms según el oficio |
+| Transportar recursos | 16 | Como al andar, con menor oscilación del torso |
 
 - **Proporciones**: las personas miden unos 22 px sin sombrero, unas 6,7 cabezas. El hombro y el talle marcan el corte de la ropa. Las manos y las botas se estrechan hacia las puntas y los personajes apoyan un pie ligeramente por delante del otro en reposo.
 - **Sombreado**: bloques de luz y sombra con un tono de transición en la parte iluminada. El acero, el hierro y el oro tienen reflejos puntuales. Los bordes iluminados son más claros y cada pieza puede proyectar sombra sobre las demás.
 - **Detalle**: los rostros se resumen en la sombra de la ceja y la nariz, el pelo y la barba. Los pliegues marcan los faldones, las capas y los delantales. El equipo militar se distingue por los pespuntes del gambesón, la trama de la malla y las juntas de la armadura.
-- **Aldeanos**: hay cuatro aspectos con ropas de lana parda, oliva y gris. El campesino lleva barba y faldón, la campesina pañuelo y delantal, el mozo lleva el pelo largo y la moza cofia y vestido. El color del jugador aparece en el cuello y los puños.
+- **Aldeanos**: hay cuatro aspectos con ropas de lana parda, oliva y gris. El campesino lleva barba y faldón, la campesina pañuelo y delantal, el mozo lleva el pelo largo y la moza cofia y vestido. El color del jugador aparece en el pañuelo y los puños.
 - **Herramienta del oficio**. Al andar y en reposo, cada aldeano lleva la herramienta de su tarea. El hacha (leñador), el pico (minero) y la azada (granjero) van cruzados sobre el pecho, de cara a la cámara para que se lean. El constructor lleva el martillo en alto y quien recolecta, una cesta con bayas en el brazo.
 - **Transporte de recursos**. Los aldeanos sujetan con las dos manos un haz de troncos, una cesta de comida, una caja de piedras o un saco de mineral de oro. La carga acompaña el movimiento del torso y el aldeano se inclina más al llevar madera o piedra.
-- **Caballos**: cuerpo de barril con pecho y grupa, cuello largo con crin abultada, cabeza hacia abajo con orejas, patas con rodilla que se dobla al levantarse, las traseras en zigzag por el corvejón, cascos oscuros y cola que arranca hacia arriba y cae, y se balancea al andar. Llevan silla, manta del color del jugador y riendas; el del caballero pesado, gualdrapa entera. El batidor monta un rocín bayo y lleva chaperón pardo, capa y lanza corta, para no confundirse con su caballo.
+- **Oficios.** Al talar, picar o cavar, las dos manos siguen el mango y las rodillas se flexionan durante el golpe. La cabeza de la herramienta levanta astillas o polvo. Para recoger bayas se acerca la mano al arbusto y se vuelve a la cesta. El aldeano se agacha para despiezar la caza con un cuchillo.
+- **Caballos.** El jinete mantiene las botas en los estribos y las riendas unidas a la mano izquierda. Al atacar, el caballo carga el peso en la grupa y baja los anteriores al golpear. La crin, la cola, el penacho y la capa acompañan el movimiento. Los caballeros llevan visera, escudo y ribetes dorados. El caballero acorazado y el gendarme se distinguen por los dos paños de la gualdrapa.
 - **Sombra**: cada unidad lleva bajo los pies una elipse oscura translúcida, más grande la de la caballería y el asedio.
-- **Desplazamiento.** A pie son 8 fotogramas para dos pasos, con brazos y piernas en oposición. La caballería galopa en 24 fotogramas. Apoya primero los posteriores y después los anteriores, uno por uno, y recoge las patas bajo el cuerpo en la fase de suspensión. El jinete se inclina hacia delante con las botas en los estribos y la mano en las riendas. El caballo del carro sigue al paso, con cuatro apoyos. El ciclo avanza con la distancia recorrida.
+- **Desplazamiento.** A pie son 16 fotogramas para dos pasos, con brazos y piernas en oposición. La suela retrocede lo que avanza el cuerpo mientras apoya. Al despegar, el pie se inclina y describe un arco. La caballería galopa en 24 fotogramas. Apoya primero los posteriores y después los anteriores, uno por uno, y recoge las patas bajo el cuerpo en la fase de suspensión. El jinete se inclina hacia delante con las botas en los estribos y la mano en las riendas. El caballo del carro sigue al paso, con cuatro apoyos. El ciclo avanza con la distancia recorrida.
 - **Barca de reconocimiento.** Casco ligero de madera y vela de lino con una banda del jugador. La barca se balancea sobre la línea de flotación, con un remero en el banco de proa y un timonel a popa.
 - **Animales y caballería.** Al andar se orientan según el desplazamiento del paso en pantalla. Cuando están quietos, las vistas de frente y de espaldas se giran unos 30° para mostrar el costado. Los animales van a ×1,25–1,5 de su modelo para que se lean junto a las personas.
 - **Legibilidad**: cada línea de unidades necesita una silueta distinguible a x1. Los lanceros llevan un arma larga vertical, los arqueros un arco curvado y una aljaba, la caballería se ve más ancha y los caballeros llevan yelmo cerrado. El color del jugador se ve en paños teñidos, bandas, escudos, mantas y gualdrapas.
@@ -224,10 +225,10 @@ Todo el audio se **sintetiza en el propio juego** (`src/audio/`), sin ficheros: 
 **Unidades generadas.** Mientras no haya arte dibujado, las unidades salen de un modelador de figuras (`src/render/rig/`):
 - Cada figura se construye con piezas orientadas en un pequeño espacio 3D (1 unidad = 1 píxel): torso, cabeza, brazos, armas, escudos, caballos y máquinas. Cada pieza es una caja, un elipsoide, un cilindro o una caja redondeada, y puede estrecharse hacia un extremo.
 - Se pinta desde las 5 direcciones con la luz de arriba a la izquierda y el contorno oscuro del propio color. Primero se hace un mapa de profundidad visto desde la luz (las sombras propias) y después la vista: cada píxel guarda su luz continua, que se suaviza con sus vecinos de la misma pieza y se pasa a uno de los 7 niveles de la rampa (más el brillo del metal). Los dibujos de las caras pueden oscurecer o aclarar el material (`'team-'`, `'mail-'`) para pliegues y texturas.
-- El aspecto de cada unidad (ropa, casco, arma, escudo, montura), sus variantes (aspectos de los aldeanos y herramienta de cada oficio) y sus poses están en `src/render/rig/catalog.ts`.
+- El catálogo de unidades y variantes está en `src/render/rig/catalog.ts`. El paso a pie, el galope, el trabajo y el combate se definen en `foot-motion.ts`, `equine-gallop.ts`, `work-motion.ts` y `attack-motion.ts`.
 - Las celdas son de 40×40 px para las unidades a pie y los animales, y de 48×48 para la caballería, el asedio y el carro.
 - **Doble densidad**: las texturas de las unidades tienen el doble de píxeles por lado que el mundo y se dibujan a la mitad. En pantalla miden lo mismo, pero con cuatro veces más detalle: ojos, cejas, nariz y boca, anillas de la malla y degradados suaves. En una pantalla retina cada píxel de unidad cae siempre en píxeles enteros del monitor; en una normal, a zoom impar, algunos salen algo más anchos que otros. Las hojas de Aseprite se amplían ×2 al cargarlas.
-- Cada hoja (tipo, jugador, aspecto y oficio) pinta cada fotograma cuando se ve por primera vez: el primero de una animación, en el momento (como mucho 8 ms por fotograma de pantalla), y el resto en cola, unos milisegundos por fotograma (`UnitArt.pump`). Mientras falta uno, se muestra el pintado más cercano de la misma animación. La hoja se sube a la GPU una sola vez por fotograma de pantalla.
+- El juego reserva una tira de texturas por animación y dirección cuando la necesita. Las unidades del mismo tipo, jugador, aspecto y equipo la comparten. Las poses visibles tienen prioridad y `UnitArt.pump` prepara las siguientes en segundo plano. Si la nueva tira todavía está vacía se mantiene la pose anterior. Cada tira modificada se sube una sola vez por fotograma de pantalla.
 
 **Galería de unidades.** `galeria.html` (en desarrollo, `http://localhost:5173/galeria.html`; también sale en el build) muestra todas las unidades sobre el suelo de la partida. Tienen todas sus animaciones, las 8 direcciones (o girando), los colores de cada jugador, zoom ×2–×6, varios fondos y su ficha (vida, ataque, armadura, coste y dónde se entrenan). Los aldeanos se ven además con cada aspecto y oficio. «Ver hoja» abre la hoja completa, fotograma a fotograma, para repasar el arte.
 

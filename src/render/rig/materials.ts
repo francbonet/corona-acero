@@ -31,17 +31,19 @@ export const BASE_RAMPS: Ramps = {
   woodDark: ['#2b1d14', '#4a3018', '#5c3d24', '#74502e'],
   cutWood: ['#735133', '#ac8152', '#d2ab75', '#efd3a0'],
   stone: ['#474843', '#6a6b63', '#99998b', '#c4c3b4'],
-  steel: ['#3a3e4a', '#6a7080', '#a0a8b8', '#dfe4ec'],
+  steel: ['#242638', '#50576e', '#97a5bc', '#e7f2fc'],
   iron: ['#24262c', '#3e424c', '#5a5f6c', '#7c8290'],
-  mail: ['#363a3d', '#575d61', '#777e81', '#969d9f'],
+  mail: ['#272837', '#414558', '#686f7b', '#9cabb2'],
   gold: ['#6a4a12', '#a8782a', '#e3b23c', '#f6dc7a'],
   string: ['#b9b09c', '#d8d0bc', '#ece6d6', '#ffffff'],
   monk: ['#3a2a1c', '#5c4430', '#7a5c40', '#96785a'],
   rope: ['#6a5a3a', '#9a8a5a', '#b8a878', '#d4c89a'],
   horse: ['#3a2212', '#5c3a20', '#8a5a34', '#a8784a'],
-  horseGrey: ['#4a4846', '#7a7874', '#a8a6a0', '#d0cec8'],
-  horseDark: ['#1e140c', '#2b1d14', '#3b2716', '#4f3420'],
+  horseGrey: ['#3c3b46', '#787584', '#b9b8b2', '#f4f0e2'],
+  horseDark: ['#1e1719', '#38252a', '#553537', '#805044'],
   horseDun: ['#5c4428', '#8e6e40', '#b8945c', '#d4b47c'],
+  mane: ['#17131b', '#302430', '#453138', '#694839'],
+  muzzle: ['#291f23', '#49383b', '#6b5050', '#977969'],
   hoof: ['#120d0a', '#1e140c', '#2b1d14', '#3b2716'],
   sheepWool: ['#9a9284', '#cfc8b8', '#ece6d6', '#fbf8f0'],
   sheepFace: ['#1a1714', '#2e2a26', '#46403a', '#5c554c'],
@@ -74,7 +76,7 @@ const playerRamps = new WeakMap<readonly [string, string, string], Ramps>();
 function dyedWool(tint: string, wool: string): string {
   const c = Number.parseInt(tint.slice(1), 16);
   const w = Number.parseInt(wool.slice(1), 16);
-  const rgb = [16, 8, 0].map((shift) => Math.round(((c >> shift) & 255) * 0.63 + ((w >> shift) & 255) * 0.37));
+  const rgb = [16, 8, 0].map((shift) => Math.round(((c >> shift) & 255) * 0.78 + ((w >> shift) & 255) * 0.22));
   return '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 

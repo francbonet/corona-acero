@@ -18,7 +18,7 @@ import { encodePng } from './png';
 const OUT = process.env.PLANTILLAS_DIR ?? 'assets/plantillas';
 const hex = (c: readonly number[]) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 const keys = [hex(TEAM_KEYS[3]), hex(TEAM_KEYS[2]), hex(TEAM_KEYS[1]), hex(TEAM_KEYS[0])] as const;
-const RAMPS: Ramps = { ...BASE_RAMPS, team: keys, teamDark: keys };
+const RAMPS: Ramps = { ...BASE_RAMPS, team: keys, teamDark: keys, teamCloth: keys };
 
 it('exporta las plantillas de las unidades', () => {
   mkdirSync(OUT, { recursive: true });

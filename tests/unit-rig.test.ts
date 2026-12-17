@@ -345,3 +345,74 @@ describe('doble densidad', () => {
     }
   });
 });
+
+describe('movimiento articulado', () => {
+  it('mantiene una suela plantada sin patinar y levanta ambos pies por turnos', () => {
+    for (const type of [UnitType.Villager, UnitType.Militia, UnitType.Monk]) {
+      const m = unitModel(type);
+      const frames = m.anims.find((a) => a.name === 'walk')!.frames;
+      const travel = m.stride! * Math.SQRT2 * HALF_W / frames;
+      const planted = new Map<string, number>();
+      const lifted = new Set<string>();
+      for (let f = 0; f < frames; f++) {
+        const boots = m.pose('walk', f).filter((p) => p.mat === 'boot');
+        expect(boots).toHaveLength(2);
+        for (const { center, group } of boots) {
+          if (center[1] > 0.44) {
+            planted.delete(group!);
+            lifted.add(group!);
+          } else {
+            const z = f * travel + center[2];
+            if (planted.has(group!)) expect(z).toBeCloseTo(planted.get(group!)!, 6);
+            planted.set(group!, z);
+          }
+        }
+        expect(planted.size).toBeGreaterThan(0);
+      }
+      expect(lifted.size).toBe(2);
+    }
+  });
+
+  it('al trabajar, apoya los pies y mantiene las dos manos en el mango', () => {
+    const m = unitModel(UnitType.Villager);
+    for (const anim of ['chop', 'mine', 'farm'] as const) {
+      const spec = m.anims.find((a) => a.name === anim)!;
+      const boots = m.pose(anim, 0).filter((p) => p.mat === 'boot');
+      for (let f = 0; f < spec.frames; f++) {
+        const pose = m.pose(anim, f);
+        pose.filter((p) => p.mat === 'boot').forEach((p, i) => {
+          p.center.forEach((v, axis) => expect(v).toBeCloseTo(boots[i].center[axis], 6));
+        });
+        const handle = pose.find((p) => p.group === 'tool' && p.mat === 'wood')!;
+        for (const arm of ['armR', 'armL']) {
+          const hand = pose.filter((p) => p.group === arm).at(-1)!;
+          const d = add(hand.center, scale(handle.center, -1));
+          const along = handle.v.reduce((sum, v, axis) => sum + v * d[axis], 0);
+          expect(Math.abs(along)).toBeLessThan(handle.half[1]);
+          expect(Math.hypot(...add(d, scale(handle.v, -along))), `${anim} ${arm} ${f}`).toBeLessThan(hand.half[0]);
+        }
+      }
+    }
+  });
+
+  it('los caballos elevan los anteriores, mantienen los posteriores y apoyan en el impacto', () => {
+    for (const type of [UnitType.Knight, UnitType.HeavyKnight, UnitType.Scout, UnitType.Gendarme]) {
+      const m = unitModel(type);
+      const contacts = (f: number) => m.pose('attack', f)
+        .filter((p) => p.mat === 'hoof' && Math.abs(p.center[1] + p.v[1] * p.half[1]) < 1e-6)
+        .map((p) => p.group);
+      expect(contacts(0)).toHaveLength(4);
+      expect(contacts(ATTACK_IMPACT / 2)).toEqual(['leg2', 'leg3']);
+      expect(contacts(ATTACK_IMPACT)).toHaveLength(4);
+      for (const anim of ['idle', 'walk', 'attack'] as const) {
+        for (let f = 0; f < m.anims.find((a) => a.name === anim)!.frames; f++) {
+          const pose = m.pose(anim, f);
+          const hand = pose.filter((p) => p.group === 'armL').at(-1)!;
+          const reins = pose.filter((p) => p.group === 'reins');
+          const ends = reins.map((p) => add(p.center, scale(p.v, -p.half[1])));
+          expect(ends.filter((end) => Math.hypot(...add(end, scale(hand.center, -1))) < 1e-6)).toHaveLength(2);
+        }
+      }
+    }
+  });
+});

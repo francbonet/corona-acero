@@ -48,6 +48,8 @@ const ANIM_NAMES: Readonly<Record<AnimName, string>> = {
   chop: 'Talar',
   mine: 'Picar',
   farm: 'Cultivar',
+  forage: 'Recoger bayas',
+  carve: 'Despiece',
   build: 'Construir',
   deploy: 'Montar',
   ready: 'Montado',

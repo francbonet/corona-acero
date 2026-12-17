@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { BUILDING_DEFS, BuildingType } from '../data/buildings';
 import { NODE_DEFS, NodeType } from '../data/nodes';
 import { RESOURCES, Resource } from '../data/resources';
-import { UnitType } from '../data/units';
+import { UNIT_DEFS, UnitType } from '../data/units';
 import { FP_ONE, FP_SHIFT } from '../engine/fixed';
 import { hash2 } from '../engine/rng';
 import type { PickKind, PickTarget } from '../game/picking';
@@ -52,6 +52,9 @@ interface View {
   fireNext: number;
   /** Cuándo levantó polvo por última vez (unidades). */
   dustAt: number;
+  lastAnim?: AnimName;
+  lastFrame?: number;
+  workStart?: number;
   facing: 1 | -1;
   /** Dirección en la que mira (unidades). */
   dir: Dir8;
@@ -106,7 +109,8 @@ export class EntityRenderer {
     this.renderX = new Float32Array(sim.entities.capacity);
     this.renderY = new Float32Array(sim.entities.capacity);
     this.lastDir = new Uint8Array(sim.entities.capacity);
-    this.walkPhase = new Float32Array(sim.entities.capacity);
+    // Pequeño desfase estable para que una formación no marche al unísono.
+    this.walkPhase = Float32Array.from({ length: sim.entities.capacity }, (_, id) => (id * 0.618034) % 1);
     this.walkFrom = new Float32Array(sim.entities.capacity * 2).fill(Number.NaN);
     this.overlay = overlay;
     this.ghost.alpha = 0.65;
@@ -414,18 +418,30 @@ export class EntityRenderer {
     }
     this.lastDir[id] = DIR8.indexOf(view.dir);
 
-    if (moving && this.particles && this.liveNow && this.onScreen(wx, wy)) this.dust(id, view, type, wx, wy, nowMs);
-    const { anim, frame } = this.unitAnimation(id, type, working, moving, nowMs, alpha);
+    if (working) view.workStart ??= nowMs;
+    else view.workStart = undefined;
+    const { anim, frame } = this.unitAnimation(id, type, working, moving, nowMs, alpha, view.workStart);
     const model = this.art.units.model(type);
     const load = (e.mask[id] & Comp.Worker) !== 0 && e.carryAmount[id] > 0 && !working
       ? RESOURCES[e.carryKind[id]] ?? Resource.Food
       : undefined;
     const shown = this.art.units.frame(type, owner, anim, view.dir, frame, id, this.jobOf(id), load);
-    view.body.texture = shown.texture;
-    view.body.anchor.set(model.originX / model.cell, model.originY / model.cell);
-    // Las texturas de las unidades van a doble densidad: el sprite, a la mitad.
-    const k = 1 / this.art.units.detail;
-    view.body.scale.set((shown.flip ? -1 : 1) * k, k);
+    // Al girar o cambiar de tarea se conserva la pose anterior hasta poder mostrar la nueva.
+    if (!shown.pending) {
+      view.body.texture = shown.texture;
+      view.body.anchor.set(model.originX / model.cell, model.originY / model.cell);
+      const k = 1 / this.art.units.detail;
+      view.body.scale.set((shown.flip ? -1 : 1) * k, k);
+    }
+    if (this.particles && this.liveNow && this.onScreen(wx, wy)) {
+      if (moving) this.dust(id, view, type, wx, wy, nowMs, frame);
+      if (working && model.jobs && (view.lastAnim !== anim || view.lastFrame !== frame)
+        && model.anims.find((a) => a.name === anim)?.impactFrame === frame) {
+        this.toolContact(view.dir, anim, wx, wy);
+      }
+    }
+    view.lastAnim = anim;
+    view.lastFrame = frame;
     view.body.position.set(0, 0);
     const side = facingSign(view.dir);
     view.facing = side < 0 ? -1 : 1;
@@ -483,7 +499,7 @@ export class EntityRenderer {
   }
 
   /** Qué animación toca según lo que hace la unidad, y qué fotograma. */
-  private unitAnimation(id: number, type: UnitType, working: boolean, moving: boolean, nowMs: number, alpha: number): { anim: AnimName; frame: number } {
+  private unitAnimation(id: number, type: UnitType, working: boolean, moving: boolean, nowMs: number, alpha: number, workStart = 0): { anim: AnimName; frame: number } {
     const e = this.sim.entities;
     const model = this.art.units.model(type);
     const spec = (name: AnimName) => model.anims.find((a) => a.name === name);
@@ -502,12 +518,16 @@ export class EntityRenderer {
     if (working) {
       // Aldeanos: herramienta según la tarea (si caza, ataca).
       if ((e.mask[id] & Comp.Worker) !== 0 && e.attackTarget[id] === 0) {
-        if (e.task[id] === Task.Build) return timed('build');
+        // Al llegar, primero se prepara el gesto. Un pequeño desfase evita golpes al unísono.
+        const work = (name: AnimName) => timed(name, -workStart + (id * 47) % 121);
+        if (e.task[id] === Task.Build) return work('build');
         const node = e.homeType[id];
-        if (node === NodeType.Tree) return timed('chop');
-        if (node === NodeType.Gold || node === NodeType.Stone) return timed('mine');
-        if (node === NodeType.Farm || node === NodeType.Berries || node === NodeType.Fish) return timed('farm');
-        return timed('build');
+        if (node === NodeType.Tree) return work('chop');
+        if (node === NodeType.Gold || node === NodeType.Stone) return work('mine');
+        if (node === NodeType.Berries && spec('forage')) return work('forage');
+        if (node === NodeType.Carcass && spec('carve')) return work('carve');
+        if (node === NodeType.Farm || node === NodeType.Berries || node === NodeType.Fish) return work('farm');
+        return work('build');
       }
       const attack = spec('attack');
       if (attack) {
@@ -550,11 +570,39 @@ export class EntityRenderer {
     );
   }
 
-  /** Polvo al andar (más a menudo los caballos y el asedio) o salpicaduras si va por el agua. */
-  private dust(id: number, view: View, type: UnitType, wx: number, wy: number, nowMs: number): void {
+  /** Esquirlas en la cabeza de la herramienta, sólo al entrar en la pose de contacto. */
+  private toolContact(dir: Dir8, anim: AnimName, x: number, y: number): void {
+    const p = this.particles;
+    if (!p || (anim !== 'chop' && anim !== 'mine' && anim !== 'farm' && anim !== 'build')) return;
+    const angle = DIR8.indexOf(dir) * Math.PI / 4;
+    const reach = anim === 'mine' || anim === 'farm' ? 8 : 12;
+    const floor = y + Math.cos(angle) * reach * 0.4;
+    x -= Math.sin(angle) * reach;
+    y = floor - (anim === 'chop' ? 7 : anim === 'build' ? 9 : 1);
+    if (anim === 'farm') {
+      p.puff('dust', x, y, { to: 1, life: 320, alpha: 0.45 });
+      return;
+    }
+    if (anim === 'mine') p.spawn({ x, y, life: 115, frames: p.tex.spark });
+    for (const sign of [-1, 1]) {
+      p.spawn({ x, y, vx: sign * (0.008 + Math.random() * 0.021), vy: -0.024 - Math.random() * 0.02,
+        gravity: 0.00032, floor, life: 365, frames: [p.tex.debris[anim === 'mine' ? 0 : 1]] });
+    }
+  }
+
+  /** Polvo o salpicaduras. Al galope, sólo durante los apoyos posteriores y anteriores. */
+  private dust(id: number, view: View, type: UnitType, wx: number, wy: number, nowMs: number, frame: number): void {
     const P = this.particles;
     if (!P) return;
     const big = this.art.units.model(type).bigRing;
+    if (UNIT_DEFS[type].classes.includes('cavalry')) {
+      const phase = this.walkPhase[id];
+      if (phase > 0.58 || view.lastFrame === frame && view.lastAnim === 'walk') return;
+      const forward = phase < 0.28 ? -6 : 6;
+      const angle = DIR8.indexOf(view.dir) * Math.PI / 4;
+      wx -= Math.sin(angle) * forward;
+      wy += Math.cos(angle) * forward * 0.4;
+    }
     const every = big ? 170 : 520;
     if (nowMs - view.dustAt < every) return;
     view.dustAt = nowMs + Math.random() * 80;

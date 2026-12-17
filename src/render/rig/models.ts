@@ -1,6 +1,6 @@
 import type { Resource } from '../../data/resources';
 import { type Prim, type Vec3, add, box, cross, disc, ell, grouped, normalize, pitch, roll, scale, segment, shaped, transformPrims, yaw } from './raster';
-import { gallopLeg } from './equine-gallop';
+import { equineLeg, gallopLeg } from './equine-gallop';
 import { villagerLoad } from './villager-load';
 
 /**
@@ -84,6 +84,16 @@ export interface HumanLook {
 }
 
 export interface HumanPose {
+  readonly step?: {
+    readonly left: { z: number; lift: number; toe: number };
+    readonly right: { z: number; lift: number; toe: number };
+    readonly height: number;
+    readonly sway: number;
+    readonly swing: number;
+  };
+  readonly headTurn?: number;
+  /** Movimiento de las telas por el aire (0 en reposo, 1 al galope). */
+  readonly cloth?: number;
   readonly bob?: number;
   readonly legL?: number;
   readonly legR?: number;
@@ -148,7 +158,7 @@ const HIP = 10.1;
 const THIGH = 5.1;
 const SHIN = 4.85;
 const HEAD_ABOVE_HIP = 10.2;
-const HEAD: Vec3 = [2.85, 3.3, 3];
+const HEAD: Vec3 = [3.1, 3.6, 3.22];
 /** Altura de lo alto de la cabeza de una persona de pie (para encuadrar los retratos). */
 export const HEAD_TOP = HIP + HEAD_ABOVE_HIP + HEAD[1] / 2;
 
@@ -187,7 +197,8 @@ function headPaint(skin: string, hair: string | null, beard: string | null, bare
   return (face, a, b) => {
     if (face === '+w') {
       const x = Math.abs(a);
-      if (b > 0.04 && b < 0.3 && x > 0.21) return `${skin}-`;
+      if (b > -0.07 && b < 0.29 && x > 0.21 && x < 0.8) return 'hair';
+      if (b >= 0.29 && b < 0.42 && x > 0.18) return `${skin}-`;
       if (beard && b < -0.4) return beard;
       if (a > 0.1 && a < 0.36 && b > -0.38 && b < 0.08) return `${skin}-`;
       if (hair && b > (bareHead ? 0.53 + a * 0.23 : 0.7)) return hair;
@@ -203,8 +214,10 @@ function headPaint(skin: string, hair: string | null, beard: string | null, bare
 }
 
 /** Pie: una bota que asoma hacia delante al final de la pierna. */
-function foot(end: Vec3): Prim {
-  return shaped(box(add(end, [0, 0.4, 0.4]), [1.3, 0.85, 2.05], 'boot'), 'rbox');
+function foot(end: Vec3, toe: number): Prim {
+  const boot = shaped(box(add(end, pitch([0, 0.43, 0.4], toe)), [1.42, 0.88, 2.22], 'boot',
+    (face, _a, b) => face === '-v' || b < -0.47 ? 'hoof' : undefined), 'rbox');
+  return { ...boot, v: pitch(boot.v, toe), w: pitch(boot.w, toe) };
 }
 
 /** Persona entera en una pose. */
@@ -213,7 +226,9 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   const seated = pose.seatY !== undefined;
   const stance = seated ? undefined : pose.stance;
   const weightShift = stance === undefined ? 0 : pose.weightShift ?? 0;
-  const hipY = (pose.seatY ?? (stance === undefined ? HIP : 9.05)) + (pose.bob ?? 0);
+  const step = pose.step;
+  const sway = step?.sway ?? 0;
+  const hipY = (pose.seatY ?? step?.height ?? (stance === undefined ? HIP : 9.05)) + (pose.bob ?? 0);
   const legs = look.legs ?? 'pants';
   const skin = look.skin ?? 'skin';
   const gown = (look.robe || look.dress) && !seated;
@@ -222,24 +237,28 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   // por su costado; de pie, la que avanza dobla la rodilla y así el paso también se ve de frente.
   const legTex = weave(legs, 5);
   const legPaint = both(bootPaint, legTex);
-  const leg = (side: number, from: Vec3, thighDir: Vec3, shinDir: Vec3) => {
+  const leg = (side: number, from: Vec3, thighDir: Vec3, shinDir: Vec3, toe = 0) => {
     const group = `leg${side}`;
     P.push(cyl(from, thighDir, THIGH, 2, 2.1, legs, 0.8, legTex, group));
     const knee = add(from, scale(thighDir, THIGH - 0.2));
     P.push(cyl(knee, shinDir, SHIN, 1.55, 1.7, legs, 0.75, legPaint, group));
-    P.push({ ...foot(add(knee, scale(shinDir, SHIN))), group });
+    if (legs === 'steel' || legs === 'mail') {
+      P.push({ ...ell(add(knee, [side * 0.1, 0, 0.43]), [1.84, 1.86, 1.32], 'steel'), group });
+    }
+    P.push({ ...foot(add(knee, scale(shinDir, SHIN)), toe), group });
   };
   if (seated) {
     for (const side of [-1, 1]) leg(side, [side * 2.0, hipY + 0.6, 0.6], roll(fwd(DOWN, 62), side * 16), roll(fwd(DOWN, -4), side * 10));
-  } else if (stance !== undefined) {
+  } else if (step || stance !== undefined) {
     for (const side of [-1, 1]) {
-      const start: Vec3 = [side * 1.03, hipY, weightShift];
-      const end: Vec3 = [side * 1.3, 0, side * stance];
+      const start: Vec3 = [side * 1.03 + sway, hipY, weightShift];
+      const stride = side < 0 ? step?.left : step?.right;
+      const end: Vec3 = stride ? [side * 0.98, stride.lift, stride.z] : [side * 1.3, 0, side * stance!];
       const span = add(end, scale(start, -1));
       const knee = bentJoint(start, normalize(span), Math.hypot(...span), THIGH - 0.2, SHIN, [side * 0.25, 0, 1]);
-      leg(side, start, normalize(add(knee, scale(start, -1))), normalize(add(end, scale(knee, -1))));
+      leg(side, start, normalize(add(knee, scale(start, -1))), normalize(add(end, scale(knee, -1))), stride?.toe);
     }
-    P.push({ ...ell([0, hipY + 0.3, weightShift], [4, 2.3, 2.8], legs), group: 'hips' });
+    P.push({ ...ell([sway, hipY + 0.3, weightShift], [4, 2.3, 2.8], legs), group: 'hips' });
   } else {
     const legL = pose.legL ?? 0;
     const legR = pose.legR ?? 0;
@@ -258,14 +277,14 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   // Hábito o vestido hasta los pies: un cono que se abre hacia el bajo, con el delantal por delante.
   if (gown) {
     const top = hipY + 1.2;
-    const bottom = look.dress ? 0.9 : 0.6;
+    const bottom = (look.dress ? 0.9 : 0.6) + Math.abs(step?.swing ?? 0) * 0.68;
     const apron = look.apron;
     P.push({
       ...shaped(
-        box([0, (top + bottom) / 2, weightShift * 0.55], [3.9, top - bottom, 2.9], look.tunic, (face, a, b) => {
+        box([sway * 0.6, (top + bottom) / 2, weightShift * 0.55], [3.9, top - bottom, 3.35 + Math.abs(step?.swing ?? 0) * 1.68], look.tunic, (face, a, b) => {
           if (face === '+v' || face === '-v') return undefined;
           if (apron && face === '+w' && Math.abs(a) < 0.57 && b > -0.79) return apron;
-          if (Math.abs(a + 0.35 - b * 0.18) < 0.15 || Math.abs(a - 0.72) < 0.13) return `${look.tunic}-`;
+          if (Math.abs(a + 0.35 - b * (0.18 + (step?.swing ?? 0) * 0.25)) < 0.15 || Math.abs(a - 0.72) < 0.13) return `${look.tunic}-`;
           return undefined;
         }),
         'rbox',
@@ -279,14 +298,16 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   const upper: Prim[] = [];
   const torsoPaint: Prim['paint'] = (face, a, b) => {
     if (face === '+v' || face === '-v') return undefined;
-    if (look.belt && b < -0.65 && b > -0.9) return face === '+w' && Math.abs(a) < 0.19 ? 'iron' : 'leather';
+    if (look.belt && b < -0.56 && b > -0.91) return face === '+w' && Math.abs(a) < 0.28 ? 'gold' : 'leather';
+    if (look.tunic === 'teamCloth' && face === '+w' && Math.abs(a) < 0.19 && b > -0.56) return 'team';
+    if (look.tunic === 'steel' && b < -0.56) return 'iron';
     if (look.robe && b < -0.67 && b > -0.88) return 'rope';
-    if (look.sash && (face === '+w' || face === '-w') && Math.abs(a + b * 0.76) < 0.27) return 'teamCloth';
-    if (look.trim && b > 0.66 && Math.abs(a) < (face === '+w' ? 0.55 : 0.76)) return 'team';
+    if (look.sash && (face === '+w' || face === '-w') && Math.abs(a + b * 0.76) < 0.38) return 'team';
+    if (look.trim && b > 0.53 && Math.abs(a) < (face === '+w' ? 0.55 : 0.76)) return 'team';
     if (look.apron && look.dress && face === '+w' && Math.abs(a) < 0.5 && b < -0.2) return look.apron;
     return undefined;
   };
-  upper.push({ ...shaped(box([0, hipY + 3.65, 0], [5, 7.35, 3.15], look.tunic, both(torsoPaint, weave(look.tunic, 7))), 'rbox', 0.73), group: 'torso' });
+  upper.push({ ...shaped(box([0, hipY + 3.65, 0], [5.36, 7.58, 3.52], look.tunic, both(torsoPaint, weave(look.tunic, 7))), 'rbox', 0.73), group: 'torso' });
   if (look.skirt && !gown && !seated) {
     const apron = look.apron;
     upper.push({
@@ -294,6 +315,7 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
         box([0, hipY - 1.3, 0], [4.05, 4.7, 2.9], look.tunic, (face, a, b) => {
           if (face === '+v' || face === '-v') return undefined;
           if (apron && face === '+w' && Math.abs(a) < 0.5 && b > -0.85) return apron;
+          if (b < -0.72) return look.trim ? 'teamCloth' : 'leather';
           return Math.abs(a + 0.1 - b * 0.24) < 0.15 ? `${look.tunic}-` : undefined;
         }),
         'rbox',
@@ -302,15 +324,43 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
       group: 'torso',
     });
   }
-  if (look.pouch) upper.push(shaped(box([1.7, hipY - 0.55, 1.1], [1.55, 1.75, 1.15], 'leather', (_f, _a, b) => b > 0.15 ? 'leather+' : undefined), 'rbox'));
+  if (look.pouch) upper.push(shaped(box([1.85, hipY - 0.37, 1.36], [1.82, 2.08, 1.33], 'leather',
+    (_f, a, b) => b > 0.15 ? 'leather+' : Math.abs(a) < 0.25 && b > -0.24 ? 'gold' : undefined), 'rbox'));
+  if (look.weapon === 'none') {
+    // Pañuelo de la corona, visible también por la espalda y cuando el aldeano va cargado.
+    upper.push(shaped(box([0, hipY + 7.24, 0], [4.23, 1.06, 3.38], 'team'), 'cyl', 1.2));
+    upper.push(cyl([0.72, hipY + 7.27, -1.53], normalize([0.5, -1, -0.3 - (pose.cloth ?? 0)]),
+      2.9, 1.45, 0.72, 'teamCloth', 0.48));
+  }
+  if (look.tunic === 'steel' || look.sleeves === 'mail') {
+    upper.push(shaped(box([0, hipY + 7.36, 0], [4.1, 1.25, 3.54], 'mail', weave('mail', 2)), 'cyl', 1.22));
+  }
   if (look.cloak) {
-    upper.push(cyl([0, hipY + 7, -1.12], normalize([0, -1, -0.23]), seated ? 8.3 : 9.7, 4.8, 1.3, look.cloak, 1.32,
-      (face, a, b) => face === '-w' && (Math.abs(a + 0.39 + 0.18 * b) < 0.16 || Math.abs(a - 0.55) < 0.17) ? `${look.cloak}-` : undefined, 'torso'));
+    const wind = pose.cloth ?? 0;
+    const cape: Vec3 = [0, hipY + 7.42, -1.47];
+    const axis = normalize([0, -1, -0.38 - wind * 0.87]);
+    const folds: Prim['paint'] = (face, a, b) => {
+      if (b < -0.78) return 'gold';
+      if (face === '-w' && (Math.abs(a + 0.39 + 0.18 * b) < 0.16 || Math.abs(a - 0.55) < 0.17)) return `${look.cloak}-`;
+      return undefined;
+    };
+    upper.push(cyl(cape, axis, 5.2, 5.34, 1.4, look.cloak, 1.16, undefined, 'cloak'));
+    const hem = add(cape, scale(axis, 4.62));
+    // Pliegues del vuelo con distinta longitud y un pequeño desfase en el borde libre.
+    for (const fold of [-1, 0, 1]) {
+      const flow = normalize([fold * 0.13 + sway * 0.55, -1 + wind * 0.15, -0.3 - wind * (0.78 - fold * 0.24)]);
+      upper.push(cyl(add(hem, [fold * 1.77, 0, 0]), flow, (seated ? 5.2 : 4.62) - 0.76 * fold,
+        2.8, 1.11, look.cloak, 0.96, folds, 'cloak'));
+    }
   }
   if (look.weapon === 'bow' || look.weapon === 'longbow') upper.push(...arrowBag(hipY, look.weapon === 'longbow'));
   if (look.weapon === 'arquebus') upper.push(...bandolier(hipY));
   upper.push(cyl([0, hipY + 9.1, 0], DOWN, 2.25, 1.36, 1.42, skin, 1.08));
-  upper.push(...headgear(look, hipY + HEAD_ABOVE_HIP));
+  // La mirada sigue al objetivo mientras los hombros giran y el tronco se inclina.
+  const neck: Vec3 = [0, hipY + 7.7, 0];
+  const gaze = (v: Vec3) => yaw(pitch(v, -(pose.lean ?? 0) * 0.58), (pose.headTurn ?? 0) - (pose.twist ?? 0) * 0.84);
+  upper.push(...transformPrims(headgear(look, hipY + HEAD_ABOVE_HIP, pose.cloth ?? 0),
+    (p) => add(neck, gaze(add(p, scale(neck, -1)))), gaze));
 
   // Brazos (con el hombro redondeado) y manos.
   const shoulderY = hipY + 6.37;
@@ -321,7 +371,7 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   const shoulderL: Vec3 = [-2.25, shoulderY, 0];
   const held = pose.weapon ?? look.weapon;
   const ranged = rangedGrip(held, hipY, pose);
-  const load = pose.load === undefined ? undefined : villagerLoad(pose.load, hipY, (pose.legL ?? 0) / 24);
+  const load = pose.load === undefined ? undefined : villagerLoad(pose.load, hipY, step?.swing ?? 0);
   const grip = pose.grip;
   const right = load?.right ?? ranged?.right ?? (grip && add(grip.point, [0, hipY, 0]));
   const left = load?.left ?? ranged?.left ?? (grip?.second !== undefined && right ? add(right, scale(grip.axis, grip.second)) : undefined);
@@ -333,7 +383,7 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
     : arm(shoulderL, dirL, pose.elbowL ?? 0, sleeves, skin, 'armL', look.trim);
   const toolDir = grip?.axis ?? ranged?.axis ?? yaw(roll(fwd(armR.fore, pose.tool ?? 0), pose.toolRoll ?? 0), pose.weaponYaw ?? 0);
   upper.push(...armR.prims, ...armL.prims, ...(load?.parts ?? weapon(held, armR.hand, armL.hand, toolDir, pose)));
-  if (look.shield) {
+  if (look.shield && !(pose.fall && pose.fall >= 70)) {
     const pieces = shield(look.shield, armL.hand, hipY);
     upper.push(...(look.shield === 'pavise' ? pieces : transformPrims(pieces,
       (p) => add(armL.hand, yaw(add(p, scale(armL.hand, -1)), 33)),
@@ -345,8 +395,8 @@ export function human(look: HumanLook, pose: HumanPose = {}): Prim[] {
   const twist = pose.twist ?? 0;
   const pivot: Vec3 = [0, hipY, 0];
   const moveUpper = (v: Vec3) => pitch(yaw(v, twist), lean);
-  const center: Vec3 = [0, hipY, weightShift];
-  P.push(...(lean || twist || weightShift ? transformPrims(upper, (p) => add(center, moveUpper(add(p, scale(pivot, -1)))), moveUpper) : upper));
+  const center: Vec3 = [sway, hipY, weightShift];
+  P.push(...(lean || twist || weightShift || sway ? transformPrims(upper, (p) => add(center, moveUpper(add(p, scale(pivot, -1)))), moveUpper) : upper));
 
   const fall = pose.fall ?? 0;
   if (!fall) return P;
@@ -391,10 +441,11 @@ function drawArm(shoulder: Vec3, joint: Vec3, hand: Vec3, sleeves: string, skin:
   const cuff: Prim['paint'] = trim ? (_f, _a, b) => b < -0.42 ? 'teamCloth' : undefined : undefined;
   return {
     prims: [
-      { ...shaped(box(add(shoulder, scale(dir, 0.4)), plate ? [2.15, 2.05, 2.15] : [1.8, 1.8, 1.85], sleeves), 'rbox'), group },
+      { ...shaped(box(add(shoulder, scale(dir, 0.4)), plate ? [2.77, 2.65, 2.89] : [2.12, 2.09, 2.19], sleeves,
+        plate ? (face, _a, b) => face !== '+v' && b < -0.39 ? 'iron' : undefined : undefined), 'rbox'), group },
       cyl(shoulder, dir, ARM_UPPER + 0.3, 1.58, 1.68, sleeves, 0.83, tex, group),
       cyl(joint, fore, ARM_FORE - 0.16, 1.38, 1.49, sleeves, 0.73, both(cuff, tex), group),
-      { ...ell(hand, [1.05, 1.28, 1.08], plate ? 'iron' : skin), group },
+      { ...ell(hand, [1.2, 1.4, 1.22], plate ? 'iron' : skin), group },
     ],
     hand,
     fore,
@@ -465,13 +516,17 @@ function rangedGrip(kind: Weapon, hipY: number, pose: HumanPose): RangedGrip | u
 }
 
 /** Gorros, cascos y peinados sobre la cabeza (centrada en `y`). */
-function headgear(look: HumanLook, y: number): Prim[] {
+function headgear(look: HumanLook, y: number, cloth: number): Prim[] {
   const out: Prim[] = [];
   const hair = look.hairMat ?? 'hair';
   const skin = look.skin ?? 'skin';
   const covered = look.head === 'hood' || look.head === 'chaperon' || look.head === 'coif' || look.head === 'kerchief';
   if (look.head !== 'great') {
     out.push(shaped(box([0, y, 0], HEAD, skin, headPaint(skin, covered ? null : hair, look.beard ? hair : null, look.head === 'hair')), 'rbox', 0.78));
+  }
+  if (look.head !== 'great' && look.head !== 'nasal' && look.head !== 'sallet') {
+    out.push(ell([0, y - 0.22, 1.51], [0.64, 0.83, 0.68], skin));
+    if (look.beard) out.push(shaped(box([0, y - 1.24, 0.73], [2.56, 1.7, 2.14], hair), 'rbox', 0.57));
   }
   if (!covered && look.hair === 'long') {
     out.push(ell([0, y - 0.56, -1.05], [2.72, 2.7, 1.24], hair, (_f, a) => Math.abs(a - 0.26) < 0.13 ? `${hair}+` : undefined));
@@ -511,15 +566,15 @@ function headgear(look: HumanLook, y: number): Prim[] {
       out.push(box([0, y - 0.02, 1.49], [0.59, 1.84, 0.52], m ?? 'steel'));
       break;
     case 'great':
-      out.push(
-        shaped(
-          box([0, y + 0.2, -0.08], [3.45, 3.9, 3.55], m ?? 'steel', (face, a, b) =>
-            face === '+w' && b > 0.05 && b < 0.3 ? 'hoof' : face === '+w' && b < -0.35 && Math.abs(a + 0.55) < 0.18 ? 'iron' : undefined,
-          ),
-          'rbox',
-          1.05,
-        ),
-      );
+      out.push(shaped(box([0, y - 0.02, -0.06], [3.82, 4.32, 3.96], m ?? 'steel', (face, a, b) => {
+        if (face === '+v') return undefined;
+        if (b > 0.47 && b < 0.72) return 'gold';
+        if (b < -0.7) return 'iron';
+        if (face === '+w' && b < -0.22 && Math.abs(a) > 0.32 && Math.abs(a) < 0.69) return 'iron';
+        return undefined;
+      }), 'rbox', 0.96));
+      out.push(shaped(box([0, y + 0.32, 1.69], [3.68, 0.7, 0.67], 'eye'), 'rbox'));
+      out.push(box([0, y - 0.04, 1.98], [0.46, 3.22, 0.37], 'gold'));
       break;
     case 'openSallet':
     case 'sallet':
@@ -539,7 +594,7 @@ function headgear(look: HumanLook, y: number): Prim[] {
       const mat = m ?? (look.head === 'hood' ? 'monk' : 'brown');
       out.push(shaped(box([0, y + 0.32, -0.65], [3.18, 3.6, 2.9], mat), 'rbox', 1.04));
       out.push(shaped(box([0, y - 2.09, -0.2], [4.32, 1.55, 3.22], mat), 'cyl', 1.28));
-      if (look.head === 'chaperon') out.push(cyl([0, y + 0.76, -1.72], normalize([0, -1, -0.42]), 5.65, 1.13, 0.92, mat, 0.42));
+      if (look.head === 'chaperon') out.push(cyl([0, y + 0.76, -1.72], normalize([0, -1, -0.42 - cloth]), 5.65, 1.13, 0.92, mat, 0.42));
       break;
     }
     case 'turban':
@@ -551,6 +606,15 @@ function headgear(look: HumanLook, y: number): Prim[] {
       break;
     default:
       break;
+  }
+  if (look.head === 'great' || (look.head === 'sallet' && look.weapon === 'lance')) {
+    // Penacho con la punta rezagada por el viento.
+    const tip = normalize([0, 0.78 - cloth * 0.9, -1]);
+    const start: Vec3 = [0, y + 2.78, -0.34];
+    out.push(ell([0, y + 2.21, -0.2], [1.32, 1.5, 1.42], 'gold'));
+    out.push(cyl(start, tip, 3.26, 1.46, 1.88, 'team', 1.25, undefined, 'plume'));
+    out.push(cyl(add(start, scale(tip, 2.87)), normalize([0, -0.6 + cloth * 0.51, -1]), 2.7,
+      1.66, 2.1, 'team', 0.12, (_face, _a, b) => b < -0.17 ? 'linen' : undefined, 'plume'));
   }
   return out;
 }
@@ -567,31 +631,35 @@ function weapon(kind: Weapon, hand: Vec3, handL: Vec3, dir: Vec3, pose: HumanPos
     case 'sword':
     case 'bigSword':
     case 'knife': {
-      const len = kind === 'bigSword' ? 7 : kind === 'knife' ? 3 : 6;
+      const len = kind === 'bigSword' ? 8.44 : kind === 'knife' ? 3.2 : 7.2;
       const handle = kind === 'bigSword' ? 1.8 : 1.2;
       const guard = normalize(Math.hypot(d[0], d[2]) > 0.05 ? [d[2], 0, -d[0]] : [1, 0, 0]);
-      const guardSpan = kind === 'knife' ? 1.35 : 2.3;
+      const guardSpan = kind === 'knife' ? 1.35 : 3.12;
       return grouped([
         segment(back(handle), d, handle + 0.2, 0.9, 0.9, 'leather'),
-        segment(add(add(h, scale(d, 0.5)), scale(guard, -guardSpan / 2)), guard, guardSpan, 0.58, 0.56, 'iron'),
-        shaped(segment(add(h, scale(d, 0.8)), d, len, 0.94, 0.47, 'steel'), 'rbox', 0.39),
+        segment(add(add(h, scale(d, 0.5)), scale(guard, -guardSpan / 2)), guard, guardSpan, 0.75, 0.76, kind === 'bigSword' ? 'gold' : 'iron'),
+        shaped(segment(add(h, scale(d, 0.8)), d, len, 1.24, 0.62, 'steel',
+          (_f, a) => a < -0.12 ? 'steel+' : a > 0.55 ? 'steel-' : undefined), 'rbox', 0.28),
       ], 'weapon');
     }
     case 'spear':
     case 'pike':
     case 'javelin':
     case 'lance': {
-      const len = kind === 'pike' ? 15 : kind === 'lance' ? 13 : kind === 'javelin' ? 8 : 13;
+      const len = kind === 'pike' ? 22 : kind === 'lance' ? 20.5 : kind === 'javelin' ? 11 : 17;
       const tail = kind === 'javelin' ? 3 : kind === 'lance' ? 4 : kind === 'pike' ? 6.5 : 5;
       return grouped([
-        cyl(back(tail), d, len, kind === 'lance' ? 1.3 : 0.79, kind === 'lance' ? 1.3 : 0.79, 'wood', 0.85,
-          kind === 'lance' ? (_f, _a, b) => b > -0.15 && b < 0.38 ? 'teamCloth' : undefined : undefined),
-        shaped(segment(add(back(tail), scale(d, len)), d, 2.15, 1.28, 0.73, 'steel'), 'rbox', 0.12),
+        cyl(back(tail), d, len, kind === 'lance' ? 1.66 : 0.86, kind === 'lance' ? 1.66 : 0.86, 'wood', kind === 'lance' ? 0.42 : 0.85,
+          kind === 'lance' ? (_f, _a, b) => b < -0.77 ? 'gold' : b < 0.35 ? Math.floor(b * 6) % 2 ? 'linen' : 'team' : undefined : undefined),
+        ...(kind === 'lance' ? [cyl(add(h, scale(d, 1.12)), d, 2.75, 2.71, 2.71, 'gold', 0.5)] : []),
+        shaped(segment(add(back(tail), scale(d, len)), d, 2.62, 1.52, 0.96, 'steel'), 'rbox', 0.12),
       ], 'weapon');
     }
     case 'halberd': {
-      const tip = add(back(5), scale(d, 13));
-      return grouped([segment(back(5), d, 13, 1, 1, 'wood'), shaped(head(add(tip, scale(d, -1.5)), 3.3, 0.68, 2.32, 'steel'), 'rbox', 0.68), segment(tip, d, 1.6, 1, 1, 'steel')], 'weapon');
+      const tip = add(back(5), scale(d, 16));
+      return grouped([segment(back(5), d, 16, 0.9, 0.9, 'wood'),
+        shaped(head(add(tip, scale(d, -1.62)), 4.22, 1, 2.66, 'steel'), 'rbox', 0.37),
+        shaped(segment(tip, d, 2.7, 1.48, 1.31, 'steel'), 'rbox', 0.1)], 'weapon');
     }
     case 'bow':
     case 'longbow': {
@@ -664,17 +732,24 @@ function weapon(kind: Weapon, hand: Vec3, handL: Vec3, dir: Vec3, pose: HumanPos
     case 'staff':
       return [cyl(add(h, [0, -6, 0]), UP, 14, 0.88, 0.88, 'wood', 0.93), cyl(add(h, [0, 7.5, 0]), normalize([0, 1, -0.5]), 1.7, 1.05, 0.95, 'woodDark', 0.67)];
     case 'axe':
-      return [segment(back(1), d, 5.5, 0.9, 0.9, 'wood'), head(add(add(h, scale(d, 4.2)), scale(side, 0.6)), 2.4, 0.9, 1.8, 'steel')];
-    case 'pick':
-      return [segment(back(1), d, 5.5, 0.9, 0.9, 'wood'), head(add(h, scale(d, 4.4)), 4.4, 0.8, 0.8, 'iron')];
+      return grouped([cyl(back(1), d, 7.54, 0.98, 0.98, 'wood', 0.85),
+        shaped(head(add(add(h, scale(d, 6.05)), scale(side, -0.72)), 3.48, 1.15, 2.95, 'steel'), 'rbox', 0.38)], 'tool');
+    case 'pick': {
+      const tip = add(h, scale(d, 5.45));
+      return grouped([cyl(back(1), d, 6.96, 0.97, 0.97, 'wood', 0.91),
+        ...[-1, 1].map((s) => cyl(tip, add(scale(side, s), scale(d, -0.21)), 3.06, 1.33, 1.35, 'iron', 0.19))], 'tool');
+    }
     case 'hoe':
-      return [segment(back(2), d, 7, 0.9, 0.9, 'wood'), head(add(add(h, scale(d, 5)), scale(side, 0.9)), 2.2, 0.7, 1.4, 'iron')];
+      return grouped([cyl(back(2), d, 8.85, 0.91, 0.91, 'wood', 0.84),
+        head(add(add(h, scale(d, 6.68)), scale(side, -1.17)), 2.84, 2.3, 0.75, 'iron')], 'tool');
     case 'hammer':
-      return [segment(back(0.8), d, 4.6, 0.9, 0.9, 'wood'), head(add(h, scale(d, 3.6)), 2.2, 1.5, 1.5, 'iron')];
+      return grouped([segment(back(0.8), d, 5.4, 0.9, 0.9, 'wood'),
+        head(add(h, scale(d, 4.54)), 2.88, 1.6, 1.7, 'iron')], 'tool');
     case 'basket': {
       // Cesta de mimbre colgada de la mano izquierda, con las bayas por encima.
       const c = add(handL, [0, -1.2, 0.5]);
-      return [shaped(box(c, [2.8, 2, 2.6], 'straw', (face) => (face === '+v' ? 'berry' : undefined)), 'cyl', 0.8)];
+      return [shaped(box(c, [3.98, 2.55, 3.48], 'straw', (face, _a, b) => face === '+v' ? 'berry' : b > 0.45 ? 'straw-' : undefined), 'cyl', 0.72),
+        ell(add(c, [0.2, 1.21, 0]), [2.97, 1.31, 2.52], 'berry')];
     }
     default:
       return [];
@@ -699,11 +774,12 @@ function shield(kind: NonNullable<HumanLook['shield']>, handL: Vec3, hipY: numbe
   const c = add(handL, [-1.1, 0.9, 0.4]);
   if (kind === 'round') {
     return [
-      disc(c, 4.6, 0.67, [1, 0, 0], 'teamCloth', (face, a, b) => {
+      disc(c, 5.69, 0.8, [1, 0, 0], 'teamCloth', (face, a, b) => {
         if (face !== '+v' && face !== '-v') return 'iron';
-        return Math.max(Math.abs(a), Math.abs(b)) > 0.84 ? 'leather' : undefined;
+        if (Math.max(Math.abs(a), Math.abs(b)) > 0.73) return 'iron';
+        return Math.abs(a + b) < 0.21 ? 'linen' : 'team';
       }),
-      ell(add(c, [-0.37, 0, 0]), [0.83, 1.34, 1.34], 'iron'),
+      ell(add(c, [-0.37, 0, 0]), [1.05, 1.82, 1.82], 'steel'),
     ];
   }
   if (kind === 'adarga') {
@@ -718,9 +794,9 @@ function shield(kind: NonNullable<HumanLook['shield']>, handL: Vec3, hipY: numbe
   // Escudo de cometa con ribete de cuero y piezas pintadas.
   return [
     shaped(
-      box(add(c, [0, -0.4, 0]), [0.8, 6.2, 4], 'teamCloth', (face, a, b) => {
+      box(add(c, [0, -0.4, 0]), [0.94, 7.75, 5.94], 'team', (face, a, b) => {
         if (face !== '-u' && face !== '+u') return 'leather';
-        if (Math.abs(a) > 0.82 || Math.abs(b) > 0.85) return 'leather';
+        if (Math.abs(a) > 0.79 || Math.abs(b) > 0.82) return 'gold';
         return Math.abs(a) < 0.17 || Math.abs(b - 0.27) < 0.13 ? 'linen' : undefined;
       }),
       'rbox',
@@ -764,6 +840,10 @@ export interface BeastPose {
   readonly gallop?: number;
   readonly bob?: number;
   readonly bodyPitch?: number;
+  /** Desplazamiento del tronco sobre los apoyos y elevación de las patas delanteras al cargar. */
+  readonly surge?: number;
+  readonly rear?: number;
+  readonly tailSwing?: number;
   /** Cabeza agachada (pastar, embestir), en grados. */
   readonly headDown?: number;
   /** Giro del hocico independiente del cuello. */
@@ -778,9 +858,9 @@ interface BeastBuild {
   readonly mouth: Vec3;
 }
 
-function bodyPoint(point: Vec3, bodyY: number, tilt: number): Vec3 {
+function bodyPoint(point: Vec3, bodyY: number, tilt: number, surge = 0): Vec3 {
   const pivot: Vec3 = [0, bodyY, 0];
-  return add(pivot, pitch(add(point, scale(pivot, -1)), tilt));
+  return add([0, bodyY, surge], pitch(add(point, scale(pivot, -1)), tilt));
 }
 
 /** Ruido fijo de 0 a 1 por celda (rizos de la lana). */
@@ -828,8 +908,8 @@ function horseWalkLeg(look: BeastLook, root: Vec3, cycle: number, hind: boolean,
   return parts;
 }
 
-function horseGallopLeg(look: BeastLook, root: Vec3, ground: Vec3, phase: number, hind: boolean, lead: boolean, group: string): Prim[] {
-  const { attachment, upperJoint, knee, fetlock, hoofTop, sole, hoofAxis, hoofHeight } = gallopLeg(root, ground, phase, hind, lead, look.legLen);
+function horseLeg(look: BeastLook, joints: ReturnType<typeof equineLeg>, hind: boolean, group: string): Prim[] {
+  const { attachment, upperJoint, knee, fetlock, hoofTop, sole, hoofAxis, hoofHeight } = joints;
   const bone = (a: Vec3, b: Vec3, width: number, taper: number) => {
     const d = add(b, scale(a, -1));
     return cyl(a, d, Math.hypot(...d) + 0.15, width, width * 1.08, look.coat, taper, undefined, group);
@@ -846,18 +926,25 @@ function horseGallopLeg(look: BeastLook, root: Vec3, ground: Vec3, phase: number
 
 function buildBeast(look: BeastLook, pose: BeastPose): BeastBuild {
   const P: Prim[] = [];
-  const gallopLegs: Prim[] = [];
+  const grounded: Prim[] = [];
   const [w, hgt, len] = look.body;
   const bob = pose.bob ?? 0;
   const bodyY = look.legLen + hgt / 2 + bob;
   const tilt = pose.bodyPitch ?? 0;
   const coat = look.coat;
+  const horse = look.extra === 'mane';
+  const point = (p: Vec3) => bodyPoint(p, bodyY, tilt, pose.surge);
 
   // Cuerpo: un barril con el pecho y la grupa algo más altos (elipsoides que se solapan sin línea entre ellos).
   const part = (c: Vec3, s: Vec3): Prim => ({ ...ell(c, s, coat), group: 'body' });
   P.push(part([0, bodyY - hgt * 0.02, 0], [w * 0.94, hgt * 0.94, len * 0.92]));
   P.push(part([0, bodyY + hgt * 0.03, len * 0.27], [w, hgt, len * 0.52]));
   P.push(part([0, bodyY + hgt * 0.05, -len * 0.27], [w * 1.02, hgt, len * 0.52]));
+  if (horse) {
+    // Pecho musculoso y ancas redondeadas. Las patas nacen dentro del barril.
+    P.push(part([0, bodyY - hgt * 0.02, len * 0.35], [w * 1.03, hgt * 1.18, len * 0.43]));
+    P.push(part([0, bodyY, -len * 0.35], [w * 1.09, hgt * 1.14, len * 0.44]));
+  }
   if (look.extra === 'wool') {
     // Vellón abultado con rizos.
     P.push({
@@ -868,16 +955,19 @@ function buildBeast(look: BeastLook, pose: BeastPose): BeastBuild {
     });
   }
   if (look.barding) {
-    const paint: Prim['paint'] = (face, a, b) => {
-      if (face === '+v' || face === '-v') return undefined;
-      if (b < -0.71) return 'undyed';
-      if (Math.abs(a + 0.29 - b * 0.13) < 0.13 || Math.abs(a - 0.61) < 0.12) return 'teamCloth-';
-      return undefined;
-    };
-    P.push({
-      ...shaped(box([0, bodyY - 1.33, 0], [w + 0.94, hgt + 4.3, len + 0.86], 'teamCloth', paint), 'rbox', 1.08),
-      group: 'barding',
-    });
+    // Dos paños separados dejan visible el paso del caballo y la pierna del jinete.
+    for (const end of [-1, 1]) {
+      const paint: Prim['paint'] = (face, a, b) => {
+        if (face === '+v') return 'teamDark';
+        if (b < -0.75) return 'gold';
+        if (b < -0.55) return 'teamDark';
+        if (Math.abs(a) > 0.78) return 'teamCloth';
+        if (Math.abs(a) < 0.17 || Math.abs(b - 0.1) < 0.13) return 'linen';
+        return undefined;
+      };
+      P.push({ ...shaped(box([0, bodyY - 0.86, end * len * 0.29],
+        [w + 0.86, hgt + 2.71, len * 0.54], 'team', paint), 'rbox', 1.03), group: 'barding' });
+    }
   }
 
   // La fauna usa su ciclo propio. Los caballos llevan el galope montado o el paso del carro.
@@ -896,10 +986,17 @@ function buildBeast(look: BeastLook, pose: BeastPose): BeastBuild {
     const top: Vec3 = [sx * (w / 2 - t * 0.55), look.legLen + bob + 0.4, sz * (len / 2 - t * 0.9)];
     const hind = sz < 0;
     const group = `leg${i}`;
-    if (pose.gallop !== undefined) {
-      const root = bodyPoint([top[0], look.legLen + bob + 0.99, sz * len * 0.36], bodyY, tilt);
+    if (horse && pose.walk === undefined) {
+      // En reposo la escápula sube hasta la cruz y los anteriores quedan casi rectos.
+      const rise = pose.gallop === undefined ? (hind ? 3.26 : 2.45) : 1.47;
+      const root = point([top[0], look.legLen + bob + rise, sz * len * 0.36]);
       const ground: Vec3 = [top[0], 0, top[2] + (hind ? 0.62 : 0.14)];
-      gallopLegs.push(...horseGallopLeg(look, root, ground, pose.gallop, hind, sx < 0, group));
+      const lift = hind ? 0 : (pose.rear ?? 0) * (sx < 0 ? 3.8 : 2.4);
+      const sole = add(ground, [0, lift, -sx * sz * 1.02 - 0.42 * lift]);
+      const joints = pose.gallop === undefined
+        ? equineLeg(root, sole, hind, look.legLen, 12 * lift, lift > 0 ? 0 : 0.48)
+        : gallopLeg(root, ground, pose.gallop, hind, sx < 0, look.legLen);
+      grounded.push(...horseLeg(look, joints, hind, group));
       return;
     }
     if (pose.walk !== undefined) {
@@ -924,14 +1021,19 @@ function buildBeast(look: BeastLook, pose: BeastPose): BeastBuild {
 
   // Cuello y cabeza. Los ángulos se miden desde la vertical hacia delante (+z): `fwd` con UP inclina hacia
   // atrás, de ahí el signo.
-  const neckFrom: Vec3 = [0, bodyY + hgt * 0.22, len / 2 - 0.4];
+  const neckFrom: Vec3 = [0, bodyY + hgt * 0.22, len / 2 - (horse ? len * 0.15 : 0.4)];
   const neckDir = fwd(UP, -(look.neck.angle + (pose.headDown ?? 0)));
-  const neck = cyl(neckFrom, neckDir, look.neck.len, look.neck.thick, look.neck.thick * 1.35, coat, 0.78, undefined, 'head');
+  const neck = cyl(neckFrom, neckDir, look.neck.len, look.neck.thick, look.neck.thick * (horse ? 1.62 : 1.35), coat, horse ? 0.61 : 0.78, undefined, 'head');
   P.push(neck);
-  if (look.extra === 'mane') {
-    // Crin: una tira con volumen a lo largo de la cresta del cuello, y el copete sobre la frente.
-    const maneMat = look.dark === 'hoof' ? 'horseDark' : look.dark;
-    P.push({ ...cyl(add(neckFrom, scale(neck.w, look.neck.thick * 0.62)), neckDir, look.neck.len * 1.02, 0.9, 1.1, maneMat, 0.7), group: 'head' });
+  if (horse) {
+    const mane = add(neckFrom, scale(neck.w, look.neck.thick * 0.72));
+    const crest = normalize(add(neckDir, scale(neck.w, -0.13)));
+    P.push(cyl(mane, crest, look.neck.len * 1.03, 1.46, 1.86, 'mane', 0.76, undefined, 'head'));
+    for (const at of [0.42, 0.69, 0.93]) {
+      const tuft = add(mane, scale(crest, at * look.neck.len));
+      P.push(cyl(tuft, normalize([0, -0.54, -1]), pose.gallop === undefined ? 1.96 : 2.73,
+        1.65, 1.62, 'mane', 0.13, undefined, 'head'));
+    }
   }
   const neckEnd = add(neckFrom, scale(neckDir, look.neck.len));
   const headDir = fwd(UP, -(look.headAngle + (pose.muzzleTilt ?? pose.headDown ?? 0)));
@@ -949,6 +1051,26 @@ function buildBeast(look: BeastLook, pose: BeastPose): BeastBuild {
   };
   P.push(head);
   const headTip = add(headFrom, scale(headDir, look.head[2]));
+  if (horse) {
+    const at = (t: number) => add(headFrom, scale(headDir, look.head[2] * t));
+    const [width, height] = look.head;
+    // Carrilleras, testera y muserola ajustadas al giro de la cabeza.
+    P.push({ ...ell(at(0.26), [width * 1.07, height * 1.12, width * 1.19], coat), group: 'head' });
+    P.push({ ...ell(at(0.96), [width * 0.78, height * 0.67, width * 0.84], 'muzzle'), group: 'head' });
+    P.push(cyl(at(0.69), headDir, 0.64, width * 0.94, height * 0.97, 'leather', 0.96, undefined, 'bridle'));
+    const brow = add(at(0.08), scale(head.w, height * 0.46));
+    P.push(cyl(brow, headDir, look.head[2] * 0.63, look.barding ? 2 : 0.81, 0.58,
+      look.barding ? 'steel' : 'linen', 0.49, undefined, 'bridle'));
+    for (const side of [-1, 1]) {
+      const cheek = add(at(0.04), [side * width * 0.54, 0, 0]);
+      const bit = add(at(0.8), [side * width * 0.38, 0, 0]);
+      const strap = add(bit, scale(cheek, -1));
+      P.push(cyl(cheek, strap, Math.hypot(...strap), 0.52, 0.49, 'leather', 1, undefined, 'bridle'));
+      P.push({ ...ell(bit, [0.69, 0.71, 0.71], 'gold'), group: 'bridle' });
+      const eye = add(add(at(0.31), [side * width * 0.5, 0, 0]), scale(head.w, height * 0.23));
+      P.push({ ...ell(eye, [0.6, 0.69, 0.79], 'eye'), group: 'head' });
+    }
+  }
   if (look.ears) {
     for (const s of [-1, 1]) {
       const base = add(add(headFrom, scale(headDir, 0.7)), add(scale(head.w, look.head[1] * 0.42), [s * look.head[0] * 0.3, 0, 0]));
@@ -965,10 +1087,10 @@ function buildBeast(look: BeastLook, pose: BeastPose): BeastBuild {
   if (look.extra === 'tusks') for (const s of [-1, 1]) P.push(segment(add(headTip, [s * 0.9, -0.2, -0.8]), normalize([s * 0.3, 1, 0.6]), 1.6, 0.5, 0.5, 'tusk'));
   if (look.tail) {
     // La cola: arranca hacia arriba y atrás y cae; se balancea al andar.
-    const sway = pose.gallop !== undefined
+    const sway = pose.tailSwing ?? (pose.gallop !== undefined
       ? Math.sin(2 * Math.PI * pose.gallop - 0.6) * 11
-      : pose.walk === undefined ? (stride ? Math.sin(g) * 14 : 0) : Math.sin(2 * Math.PI * pose.walk - 0.6) * 20;
-    const tailMat = look.dark === 'hoof' ? 'horseDark' : look.dark;
+      : pose.walk === undefined ? (stride ? Math.sin(g) * 14 : 0) : Math.sin(2 * Math.PI * pose.walk - 0.6) * 20);
+    const tailMat = horse ? 'mane' : look.dark;
     const thick = look.tailThick ?? 1;
     const root: Vec3 = [0, bodyY + hgt * 0.32, -len / 2 + 0.2];
     const rootDir = normalize([0, 0.5, -1]);
@@ -977,12 +1099,19 @@ function buildBeast(look: BeastLook, pose: BeastPose): BeastBuild {
     const tailDir = pose.gallop === undefined
       ? normalize([0, -1, -0.45])
       : pitch(normalize([0, -1, -0.45]), 19 + 6 * Math.sin(2 * Math.PI * (pose.gallop - 0.63)));
-    P.push({ ...cyl(add(root, scale(rootDir, rootLen - 0.2)), roll(tailDir, sway), look.tail, thick, thick, tailMat, 0.55), group: 'tail' });
+    const tailBase = add(root, scale(rootDir, rootLen - 0.2));
+    const first = roll(tailDir, sway);
+    if (horse) {
+      const wave = pose.gallop === undefined ? 0 : Math.sin(2 * Math.PI * pose.gallop - 1.2);
+      const tip = roll(pitch(tailDir, -19 + 17 * wave), sway * 1.5);
+      P.push(cyl(tailBase, first, look.tail * 0.58, thick, thick, tailMat, 1.14, undefined, 'tail'));
+      P.push(cyl(add(tailBase, scale(first, look.tail * 0.5)), tip, look.tail * 0.67, thick * 1.14,
+        thick * 1.26, tailMat, 0.26, undefined, 'tail'));
+    } else P.push(cyl(tailBase, first, look.tail, thick, thick, tailMat, 0.55, undefined, 'tail'));
   }
-  const mouth = add(headFrom, scale(headDir, look.head[2] * 0.85));
-  if (pose.gallop === undefined) return { prims: P, mouth };
-  const point = (p: Vec3) => bodyPoint(p, bodyY, tilt);
-  return { prims: [...transformPrims(P, point, (v) => pitch(v, tilt)), ...gallopLegs], mouth: point(mouth) };
+  const mouth = add(headFrom, scale(headDir, look.head[2] * 0.8));
+  if (!grounded.length) return { prims: P, mouth };
+  return { prims: [...transformPrims(P, point, (v) => pitch(v, tilt)), ...grounded], mouth: point(mouth) };
 }
 
 export function beast(look: BeastLook, pose: BeastPose = {}): Prim[] {
@@ -1002,16 +1131,16 @@ function fallSideways(P: Prim[], width: number, fall: number): Prim[] {
 export const HORSE: BeastLook = {
   coat: 'horse',
   dark: 'hoof',
-  body: [4.5, 4.9, 12.6],
-  legLen: 7,
-  legThick: 1.25,
-  neck: { len: 6.4, angle: 46, thick: 2.7 },
-  head: [2.1, 2.6, 5],
-  headAngle: 140,
+  body: [5.36, 5.86, 14.8],
+  legLen: 8.62,
+  legThick: 1.4,
+  neck: { len: 7.78, angle: 39, thick: 3.52 },
+  head: [2.52, 3.07, 5.63],
+  headAngle: 144,
   muzzle: 0.62,
-  ears: 1.2,
-  tail: 5.6,
-  tailThick: 1.8,
+  ears: 1.53,
+  tail: 6.64,
+  tailThick: 1.99,
   socks: 0.1,
   extra: 'mane',
 };
@@ -1024,31 +1153,31 @@ export function rider(look: HumanLook, horse: BeastLook, hp: HumanPose, bp: Beas
   const tack: Prim[] = [{ ...shaped(box([0, seat - 0.1, z], [horse.body[0] * 0.75, 1.2, 3.4], 'leather'), 'rbox'), group: 'tack' }];
   if (!horse.barding) {
     tack.push({
-      ...shaped(box([0, seat - 1.55, z + 0.2], [horse.body[0] + 0.65, 3.25, 4.85], 'teamCloth', (face, _a, bb) => (face !== '+v' && bb < -0.58 ? 'undyed' : undefined)), 'rbox'),
+      ...shaped(box([0, seat - 1.55, z + 0.2], [horse.body[0] + 0.97, 4.68, 6.96], 'team', (face, _a, bb) => (face !== '+v' && bb < -0.58 ? 'undyed' : undefined)), 'rbox'),
       group: 'tack',
     });
   }
   const riderParts = human(look, { ...hp, seatY: seat, fall: 0 }).map((p) => ({ ...p, center: add(p.center, [0, 0, z]) }));
-  let reinsTo: Vec3 = [0, seat + 3.2, z + 2.2];
-  if (bp.gallop !== undefined) {
-    const bodyY = horse.legLen + horse.body[1] / 2 + (bp.bob ?? 0);
-    const tilt = bp.bodyPitch ?? 0;
-    const point = (p: Vec3) => bodyPoint(p, bodyY, tilt);
-    reinsTo = point(riderParts.filter((p) => p.group === 'armL').at(-1)?.center ?? reinsTo);
-    for (const boot of riderParts.filter((p) => p.mat === 'boot')) {
-      const stirrup = add(boot.center, [0, -0.45, 0.21]);
-      const strapFrom: Vec3 = [stirrup[0] * 0.62, seat - 0.45, z + 0.45];
-      const strap = add(stirrup, scale(strapFrom, -1));
-      tack.push(segment(strapFrom, strap, Math.hypot(...strap), 0.4, 0.41, 'leather'));
-      tack.push(box(stirrup, [0.98, 0.37, 1.49], 'iron'));
-    }
-    const reins = add(reinsTo, scale(b.mouth, -1));
-    const supported = transformPrims([...tack, ...riderParts], point, (v) => pitch(v, tilt));
-    return [...b.prims, ...supported, segment(b.mouth, reins, Math.hypot(...reins), 0.39, 0.39, 'leather')];
+  const bodyY = horse.legLen + horse.body[1] / 2 + (bp.bob ?? 0);
+  const tilt = bp.bodyPitch ?? 0;
+  const point = (p: Vec3) => bodyPoint(p, bodyY, tilt, bp.surge);
+  const reinsTo = point(riderParts.filter((p) => p.group === 'armL').at(-1)!.center);
+  for (const boot of riderParts.filter((p) => p.mat === 'boot')) {
+    const stirrup = add(boot.center, [0, -0.45, 0.21]);
+    const strapFrom: Vec3 = [stirrup[0] * 0.75, seat - 0.45, z + 0.45];
+    const strap = add(stirrup, scale(strapFrom, -1));
+    tack.push(segment(strapFrom, strap, Math.hypot(...strap), 0.51, 0.51, 'leather'));
+    tack.push(box(stirrup, [1.71, 0.47, 1.69], 'steel'));
   }
-  const reins = add(reinsTo, scale(b.mouth, -1));
-  tack.push(segment(b.mouth, reins, Math.hypot(...reins), 0.45, 0.45, 'leather'));
-  const parts = [...b.prims, ...tack, ...riderParts];
+  const parts = [...b.prims, ...transformPrims([...tack, ...riderParts], point, (v) => pitch(v, tilt))];
+  for (const side of [-1, 1]) {
+    const bit = add(b.mouth, [side * horse.head[0] * 0.38, 0, 0]);
+    const middle = add(scale(add(bit, reinsTo), 0.5), [side * 1.41, bp.gallop === undefined ? -1.11 : -0.43, 0]);
+    for (const end of [bit, reinsTo]) {
+      const dir = add(end, scale(middle, -1));
+      parts.push(cyl(middle, dir, Math.hypot(...dir), 0.39, 0.39, 'leather', 1, undefined, 'reins'));
+    }
+  }
   const fall = bp.fall ?? 0;
   if (!fall) return parts;
   return fallSideways(parts, horse.body[0], fall);

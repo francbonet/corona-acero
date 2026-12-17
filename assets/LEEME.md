@@ -8,7 +8,7 @@ Mientras no haya arte definitivo, el juego **genera** las unidades con su modela
 4. Copia el PNG y el JSON a `assets/units/` con la clave de la unidad como nombre (`assets/units/aldeano.png`).
 
 Reglas de la hoja:
-- **Etiquetas** `<animación>/<dirección>`. Animaciones: `reposo`, `andar`, `atacar`, `morir`, y en el aldeano también `talar`, `minar`, `cosechar` y `construir`. En el trabuquete, además, `montar` y `montado`. Direcciones: `S`, `SO`, `O`, `NO` y `N` (las de la derecha salen en espejo).
+- **Etiquetas** `<animación>/<dirección>`. Animaciones: `reposo`, `andar`, `atacar`, `morir`, y en el aldeano también `talar`, `minar`, `cosechar`, `construir`, `recolectar` y `despiezar`. En el trabuquete, además, `montar` y `montado`. Direcciones: `S`, `SO`, `O`, `NO` y `N` (las de la derecha salen en espejo).
 - **Color de equipo**: los 4 magentas reservados `#ff00ff`, `#cc00cc`, `#990099` y `#660066` (de claro a oscuro) se cambian por el color de cada jugador.
 - **Pies**: un slice llamado `pies` con su pivote donde apoya la figura. Sin él, se toma el centro de la fila 5 píxeles por encima del borde inferior.
 - La duración de cada fotograma se toma de la hoja.

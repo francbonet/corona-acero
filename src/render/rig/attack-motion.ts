@@ -1,8 +1,9 @@
 import type { HumanPose, Weapon } from './models';
-import { pitch, yaw } from './raster';
+import { add, normalize, pitch, scale, yaw } from './raster';
 
-export const ATTACK_FRAMES = 7;
-export const ATTACK_IMPACT = 3;
+/** Una pose intermedia entre cada par de las siete claves de combate. */
+export const ATTACK_FRAMES = 13;
+export const ATTACK_IMPACT = 6;
 
 /** Reproduce el golpe y la recuperación tras el impacto, y reserva el final del ciclo para anticipar el siguiente. */
 export function attackFrame(elapsedMs: number, cycleMs: number, frames: number, impact: number, frameMs: number): number {
@@ -16,7 +17,7 @@ export function attackFrame(elapsedMs: number, cycleMs: number, frames: number, 
 type Poses = readonly [HumanPose, HumanPose, HumanPose, HumanPose, HumanPose, HumanPose, HumanPose];
 
 /** Altura sobre la cadera, inclinación y giro del arma, y posición de la segunda mano sobre el asta. */
-function grip(x: number, y: number, z: number, elevation: number, sweep: number, second?: number): HumanPose['grip'] {
+export function grip(x: number, y: number, z: number, elevation: number, sweep: number, second?: number): NonNullable<HumanPose['grip']> {
   return { point: [x, y, z], axis: yaw(pitch([0, 0, 1], -elevation), sweep), second };
 }
 
@@ -92,13 +93,13 @@ const LANCE: Poses = [
 ];
 
 const MOUNTED_CUT: Poses = [
-  { armR: 27, elbowR: 50, tool: 66, armROut: 18, armL: 37, elbowL: 34, twist: 8 },
-  { armR: 91, elbowR: 56, tool: 29, armROut: 32, armL: 34, elbowL: 36, twist: 25, lean: -6 },
-  { armR: 113, elbowR: 23, tool: 13, armROut: 42, armL: 36, elbowL: 34, twist: 17, weaponYaw: 38 },
-  { armR: 64, elbowR: 14, tool: 14, armROut: 50, armL: 37, elbowL: 37, twist: -9, weaponYaw: 39, lean: 12, bob: -0.18 },
-  { armR: 32, elbowR: 13, tool: 12, armROut: 34, armL: 35, elbowL: 35, twist: -18, weaponYaw: -24, lean: 12 },
-  { armR: 23, elbowR: 41, tool: 47, armROut: 23, armL: 38, elbowL: 35, lean: 4 },
-  { armR: 23, elbowR: 48, tool: 59, armL: 37, elbowL: 34, twist: 5 },
+  { grip: grip(3.2, 4.3, 3.6, 54, 7), armL: 37, elbowL: 34, twist: 8 },
+  { grip: grip(4.5, 7.8, 2.2, 87, 22), armL: 34, elbowL: 36, twist: 19, lean: -5 },
+  { grip: grip(4.1, 9.1, 3.7, 62, 18), armL: 36, elbowL: 34, twist: 13 },
+  { grip: grip(3.83, 7.24, 6.61, 11, 18), armL: 37, elbowL: 37, twist: -5, lean: 11, bob: -0.18 },
+  { grip: grip(4.63, 3.68, 5.29, -23, 31), armL: 35, elbowL: 35, twist: -13, lean: 12 },
+  { grip: grip(3.73, 2.86, 3.56, 12, 21), armL: 38, elbowL: 35, lean: 4 },
+  { grip: grip(3.26, 4.23, 3.52, 48, 10), armL: 37, elbowL: 34, twist: 5 },
 ];
 
 const MOUNTED_SPEAR: Poses = [
@@ -193,11 +194,35 @@ const MOUNTED_ATTACKS: Partial<Record<Weapon, Poses>> = {
   javelin: JAVELIN,
 };
 
+/** Interpola articulaciones antes de construir el cuerpo. El proyectil sólo se suelta en la clave de impacto. */
+function sample(poses: Poses, frame: number): HumanPose {
+  const i = Math.floor(frame / 2);
+  const a = poses[i];
+  if (frame % 2 === 0) return a;
+  const b = poses[i + 1];
+  const pose = { ...a };
+  for (const key of ['armR', 'armL', 'elbowR', 'elbowL', 'tool', 'twist', 'weaponYaw', 'lean', 'weightShift',
+    'bob', 'aim', 'thrust', 'armLOut', 'armROut'] as const) {
+    if (a[key] === undefined && b[key] === undefined) continue;
+    const rest = key === 'armLOut' || key === 'armROut' ? 7 : 0;
+    pose[key] = ((a[key] ?? rest) + (b[key] ?? rest)) / 2;
+  }
+  if (a.bowPull !== undefined && b.bowPull !== undefined) pose.bowPull = (a.bowPull + b.bowPull) / 2;
+  if (a.grip && b.grip) {
+    pose.grip = {
+      point: scale(add(a.grip.point, b.grip.point), 0.5),
+      axis: normalize(add(a.grip.axis, b.grip.axis)),
+      second: a.grip.second !== undefined && b.grip.second !== undefined ? (a.grip.second + b.grip.second) / 2 : undefined,
+    };
+  }
+  return pose;
+}
+
 export function attackPose(weapon: Weapon, frame: number, mounted = false, shielded = false): HumanPose {
-  if (mounted) return (MOUNTED_ATTACKS[weapon] ?? MOUNTED_CUT)[frame];
-  if (weapon === 'none') return { ...KNIFE[frame], weapon: 'knife', stance: 1.75 };
+  if (mounted) return sample(MOUNTED_ATTACKS[weapon] ?? MOUNTED_CUT, frame);
+  if (weapon === 'none') return { ...sample(KNIFE, frame), weapon: 'knife', stance: 1.75 };
   const { poses, stance } = FOOT_ATTACKS[weapon] ?? FOOT_ATTACKS.sword!;
-  const pose = poses[frame];
+  const pose = sample(poses, frame);
   const hold = shielded && weapon === 'bigSword' && pose.grip ? { ...pose.grip, second: undefined } : pose.grip;
   return { ...pose, stance, grip: hold };
 }

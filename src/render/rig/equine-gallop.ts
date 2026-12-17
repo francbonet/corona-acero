@@ -94,10 +94,15 @@ export function gallopLeg(root: Vec3, ground: Vec3, phase: number, hind: boolean
     : swingAt(hind ? HIND_SWING : FORE_SWING, (cycle - SUPPORT) / (1 - SUPPORT));
   const forward = reach * GROUND_TRAVEL + (lead ? 0.55 : 0);
   const sole = add(ground, [0, height * legLen, forward]);
+  const load = planted ? Math.sin(Math.PI * supportProgress) ** 2 : 0;
+  return equineLeg(root, sole, hind, legLen, hoofAngle, load);
+}
+
+/** También en reposo y al atacar, el casco fija el extremo de la cadena y el cuerpo mueve la articulación superior. */
+export function equineLeg(root: Vec3, sole: Vec3, hind: boolean, legLen: number, hoofAngle: number, load: number): GallopLeg {
   const hoofAxis = pitch([0, 1, 0], -hoofAngle);
   const hoofHeight = legLen * 0.112;
   const hoofTop = add(sole, scale(hoofAxis, hoofHeight));
-  const load = planted ? Math.sin(Math.PI * supportProgress) ** 2 : 0;
   // La cuartilla cede hacia atrás al cargar peso y se recoge con el casco en vuelo.
   const pastern = pitch([0, 1, 0], -(19 + 27 * load + hoofAngle * 0.73));
   const fetlock = add(hoofTop, scale(pastern, legLen * 0.086));

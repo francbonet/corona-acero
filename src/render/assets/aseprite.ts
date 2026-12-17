@@ -16,6 +16,8 @@ export const ANIM_TAGS: Readonly<Record<AnimName, string>> = {
   chop: 'talar',
   mine: 'minar',
   farm: 'cosechar',
+  forage: 'recolectar',
+  carve: 'despiezar',
   build: 'construir',
   deploy: 'montar',
   ready: 'montado',

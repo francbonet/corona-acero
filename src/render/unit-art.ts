@@ -9,7 +9,7 @@ import { type CardImage, ICON_SIZE, backdrop, stamp } from './icon-card';
 import { type AnimName, type AnimSpec, Job, type UnitModel, unitModel } from './rig/catalog';
 import { HEAD_TOP } from './rig/models';
 import { rampsFor, teamRamp } from './rig/materials';
-import { DIRECTIONS, type Direction, type RasterResult, opaqueBounds, rasterize, transformPrims, yaw } from './rig/raster';
+import { type Direction, type RasterResult, opaqueBounds, rasterize, transformPrims, yaw } from './rig/raster';
 
 /** Las 8 direcciones de la pantalla; SE, E y NE se dibujan reflejando SO, O y NO. */
 export const DIR8 = ['S', 'SW', 'W', 'NW', 'N', 'NE', 'E', 'SE'] as const;
@@ -56,6 +56,8 @@ const SHADOW_BIG = { w: 22, h: 9 };
 export interface UnitFrame {
   readonly texture: Texture;
   readonly flip: boolean;
+  /** Aún no se ha pintado ninguna pose de la nueva dirección. */
+  readonly pending?: boolean;
 }
 
 export interface UnitArt {
@@ -158,16 +160,10 @@ export function unitCard(type: UnitType, m: UnitModel, team: readonly [string, s
 /** Animaciones que cambian con el oficio (las demás llevan su propia herramienta o ninguna). */
 const JOB_ANIMS: readonly AnimName[] = ['idle', 'walk'];
 
-interface Sheet {
-  readonly canvas: HTMLCanvasElement;
-  /** textures[dirección dibujada][animación][fotograma] */
-  readonly textures: Map<AnimName, Texture[]>[];
-  /**
-   * Fotograma que se puede mostrar ya para el `f` de una animación en una dirección. Si `f` no está pintado pero
-   * sí otro de la misma animación, devuelve el más cercano y pone `f` el primero de la cola; si no hay ninguno,
-   * pinta `f` en el momento. El resto de la animación queda en cola. Sin `f`, la pinta entera ya.
-   */
-  ensure(dir: number, anim: AnimName, f?: number): number;
+interface Strip {
+  readonly textures: Texture[];
+  /** Si se agota el presupuesto devuelve la última pose disponible, o -1 al estrenar la tira. */
+  ensure(frame: number, sequence?: boolean): number;
 }
 
 /**
@@ -196,12 +192,9 @@ function upscale(r: RasterResult, k: number): RasterResult {
   return { width: w, height: h, rgba };
 }
 
-/**
- * Texturas de las unidades, generadas con el modelador de figuras (`rig/`). Cada pareja (tipo, jugador)
- * tiene una hoja con todas sus animaciones en las 5 direcciones dibujadas, creada la primera vez que hace falta.
- */
+/** Tiras por animación y dirección. Sólo se reservan y se suben a la GPU las que se han usado. */
 export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = new Map()): UnitArt {
-  const sheets = new Map<string, Sheet>();
+  const strips = new Map<string, Strip>();
   const hitboxes = new Map<UnitType, { halfW: number; height: number }>();
   const icons = new Map<string, string>();
   const iconCanvases = new Map<string, HTMLCanvasElement>();
@@ -241,116 +234,65 @@ export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = n
     return upscale(cut(o.pixels, frames[f % frames.length], m.cell, teamRamp(TEAM_COLORS[player])), UNIT_DETAIL);
   };
 
-  /**
-   * Hoja de un tipo, jugador y aspecto: todas sus animaciones en las 5 direcciones. Con un oficio, solo las de
-   * andar y reposo (las demás no cambian).
-   */
-  /** Fotogramas en cola para pintarlos poco a poco (cada uno, una función que lo pinta). */
-  const pending: (() => void)[] = [];
-  const dirtySheets = new Set<Texture>();
-  /** Tiempo gastado en este fotograma de pantalla pintando al momento (se reinicia en `pump`). */
+  // Un único trabajo por fotograma aunque varias unidades pidan la misma pose.
+  const pending = new Set<() => void>();
+  const urgent = new Set<() => void>();
+  const dirty = new Set<Texture>();
   let syncSpent = 0;
   const SYNC_BUDGET_MS = 8;
 
-  const sheetOf = (type: UnitType, player: number, look: number, job: Job, load?: Resource): Sheet => {
-    const key = `${type}:${player}:${look}:${job}:${load ?? '-'}`;
-    let sheet = sheets.get(key);
-    if (sheet) return sheet;
-    const m = modelOf(type);
-    const cell = m.cell * UNIT_DETAIL;
-    const anims = job === Job.None && load === undefined ? m.anims : m.anims.filter((a) => JOB_ANIMS.includes(a.name));
-    const total = anims.reduce((n, a) => n + a.frames, 0);
+  const stripOf = (type: UnitType, player: number, spec: AnimSpec, dir: Direction, look: number, job: Job, load?: Resource): Strip => {
+    const key = `${type}:${player}:${look}:${job}:${load ?? '-'}:${spec.name}:${dir}`;
+    const cached = strips.get(key);
+    if (cached) return cached;
+    const cell = modelOf(type).cell * UNIT_DETAIL;
     const canvas = document.createElement('canvas');
-    canvas.width = cell * total;
-    canvas.height = cell * DIRECTIONS.length;
+    const count = spec.frames;
+    canvas.width = cell * count;
+    canvas.height = cell;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('No se pudo crear el contexto 2D para las unidades');
     const base = Texture.from(canvas);
     base.source.scaleMode = 'nearest';
-    // Las subtexturas se crean ya (apuntan a su hueco de la hoja); los píxeles se pintan al pedirlos.
-    const textures: Map<AnimName, Texture[]>[] = [];
-    const column = new Map<AnimName, number>();
-    let col = 0;
-    for (const spec of anims) {
-      column.set(spec.name, col);
-      col += spec.frames;
-    }
-    DIRECTIONS.forEach((_dir, d) => {
-      const byAnim = new Map<AnimName, Texture[]>();
-      for (const spec of anims) {
-        const c0 = column.get(spec.name)!;
-        byAnim.set(
-          spec.name,
-          Array.from({ length: spec.frames }, (_, f) => new Texture({ source: base.source, frame: new Rectangle((c0 + f) * cell, d * cell, cell, cell) })),
-        );
-      }
-      textures.push(byAnim);
+    const textures = Array.from({ length: count }, (_, f) =>
+      new Texture({ source: base.source, frame: new Rectangle(f * cell, 0, cell, cell) }));
+    const drawn = new Uint8Array(count);
+    const jobs = textures.map((_, f) => () => {
+      pending.delete(jobs[f]);
+      urgent.delete(jobs[f]);
+      const r = renderFrame(type, player, spec.name, dir, f, look, job, load);
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(r.rgba), cell, cell), f * cell, 0);
+      drawn[f] = 1;
+      dirty.add(base);
     });
-    const drawn = new Set<string>();
-    const queued = new Set<string>();
-    const draw = (d: number, anim: AnimName, f: number): boolean => {
-      const k = `${d}:${anim}:${f}`;
-      if (drawn.has(k)) return false;
-      drawn.add(k);
-      const r = renderFrame(type, player, anim, DIRECTIONS[d], f, look, job, load);
-      ctx.putImageData(new ImageData(new Uint8ClampedArray(r.rgba), cell, cell), (column.get(anim)! + f) * cell, d * cell);
-      return true;
-    };
-    const later = (d: number, anim: AnimName, f: number, urgent: boolean) => {
-      const job = () => {
-        if (draw(d, anim, f)) dirtySheets.add(base);
-      };
-      if (urgent) pending.unshift(job);
-      else pending.push(job);
-    };
-    sheet = {
-      canvas,
+    let started = false;
+    const strip: Strip = {
       textures,
-      ensure(d, anim, f) {
-        const spec = anims.find((a) => a.name === anim);
-        if (!spec) return 0;
-        if (f === undefined) {
-          // La animación entera (la de morir, que se reproduce sola): el primer fotograma ya y los demás delante
-          // de la cola, en orden. Pintarlos todos de golpe (unos 15 ms) daba un tirón en cada primera muerte.
-          const qk = `${d}:${anim}`;
-          if (!queued.has(qk)) {
-            queued.add(qk);
-            for (let i = spec.frames - 1; i >= 1; i--) later(d, anim, i, true);
-          }
-          if (draw(d, anim, 0)) dirtySheets.add(base);
-          return 0;
+      ensure(f, sequence = false) {
+        if (!started) {
+          started = true;
+          // Una caída se reproduce sola, así que sus poses tienen prioridad y deben llegar en orden.
+          const queue = sequence ? urgent : pending;
+          for (let i = 1; i < count; i++) queue.add(jobs[(f + i) % count]);
         }
-        const i = f % spec.frames;
-        const qk = `${d}:${anim}`;
-        if (!queued.has(qk)) {
-          // Primera vez: este fotograma, ya (si queda tiempo en este fotograma de pantalla; si no, en el
-          // siguiente: la unidad tarda un instante en aparecer, pero el juego no se para); el resto, en cola.
-          queued.add(qk);
-          // Los demás de esta animación, delante de la cola y en el orden en que se van a ver: la unidad los
-          // necesita enseguida, y si no se mostraría el mismo fotograma una y otra vez (anda a saltos).
-          for (let step = spec.frames - 1; step >= 1; step--) later(d, anim, (i + step) % spec.frames, true);
-          if (syncSpent < SYNC_BUDGET_MS) {
-            const t0 = performance.now();
-            // La hoja se sube a la GPU una sola vez por fotograma de pantalla, en `pump`.
-            if (draw(d, anim, i)) dirtySheets.add(base);
-            syncSpent += performance.now() - t0;
-          } else {
-            later(d, anim, i, true);
-          }
-          return i;
+        if (drawn[f]) return f;
+        if (sequence || syncSpent < SYNC_BUDGET_MS) {
+          const t0 = performance.now();
+          jobs[f]();
+          syncSpent += performance.now() - t0;
+          return f;
         }
-        if (drawn.has(`${d}:${anim}:${i}`)) return i;
-        // Aún en cola: se adelanta y, mientras, se muestra el pintado más cercano.
-        later(d, anim, i, true);
-        for (let step = 1; step < spec.frames; step++) {
-          const j = (i - step + spec.frames) % spec.frames;
-          if (drawn.has(`${d}:${anim}:${j}`)) return j;
+        pending.delete(jobs[f]);
+        urgent.add(jobs[f]);
+        for (let i = 1; i < count; i++) {
+          const prev = (f - i + count) % count;
+          if (drawn[prev]) return prev;
         }
-        return i;
+        return -1;
       },
     };
-    sheets.set(key, sheet);
-    return sheet;
+    strips.set(key, strip);
+    return strip;
   };
 
   /** Aspecto, herramienta o carga que cambian esta animación (los demás comparten hoja). */
@@ -382,21 +324,20 @@ export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = n
     frame(type, player, anim, dir, f, look = 0, job = Job.None, load) {
       const drawn = DRAWN[dir];
       const [lk, jb, resource] = variantOf(type, anim, look, job, load);
-      const sheet = sheetOf(type, clampPlayer(player), lk, jb, resource);
-      const d = DIRECTIONS.indexOf(drawn.dir);
-      const shown: AnimName = sheet.textures[d].has(anim) ? anim : 'idle';
-      const list = sheet.textures[d].get(shown)!;
-      const i = sheet.ensure(d, shown, ((f % list.length) + list.length) % list.length);
-      return { texture: list[i], flip: drawn.flip };
+      const anims = modelOf(type).anims;
+      const spec = anims.find((a) => a.name === anim) ?? anims.find((a) => a.name === 'idle')!;
+      const strip = stripOf(type, clampPlayer(player), spec, drawn.dir, lk, jb, resource);
+      const i = strip.ensure(((f % spec.frames) + spec.frames) % spec.frames);
+      return { texture: strip.textures[Math.max(0, i)], flip: drawn.flip, pending: i < 0 };
     },
     frames(type, player, anim, dir, look = 0) {
       const drawn = DRAWN[dir];
+      const spec = modelOf(type).anims.find((a) => a.name === anim);
+      if (!spec) return [];
       const [lk] = variantOf(type, anim, look, Job.None);
-      const sheet = sheetOf(type, clampPlayer(player), lk, Job.None);
-      const d = DIRECTIONS.indexOf(drawn.dir);
-      sheet.ensure(d, anim);
-      const list = sheet.textures[d].get(anim) ?? [];
-      return list.map((texture) => ({ texture, flip: drawn.flip }));
+      const strip = stripOf(type, clampPlayer(player), spec, drawn.dir, lk, Job.None);
+      strip.ensure(0, true);
+      return strip.textures.map((texture) => ({ texture, flip: drawn.flip }));
     },
     shadow(type) {
       return modelOf(type).bigRing ? shadows.big : shadows.small;
@@ -405,9 +346,12 @@ export function createUnitArt(overrides: ReadonlyMap<UnitType, UnitOverride> = n
     pump(budgetMs) {
       syncSpent = 0;
       const t0 = performance.now();
-      while (pending.length > 0 && performance.now() - t0 < budgetMs) pending.shift()?.();
-      for (const t of dirtySheets) t.source.update();
-      dirtySheets.clear();
+      while ((urgent.size || pending.size) && performance.now() - t0 < budgetMs) {
+        const queue = urgent.size ? urgent : pending;
+        queue.values().next().value!();
+      }
+      for (const t of dirty) t.source.update();
+      dirty.clear();
     },
     hasAnim(type, anim) {
       return modelOf(type).anims.some((a) => a.name === anim);

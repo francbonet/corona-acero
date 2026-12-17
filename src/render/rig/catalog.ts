@@ -1,7 +1,9 @@
 import type { Resource } from '../../data/resources';
 import { UnitType } from '../../data/units';
-import { ATTACK_FRAMES, ATTACK_IMPACT, attackPose } from './attack-motion';
+import { ATTACK_FRAMES, ATTACK_IMPACT, attackPose, grip } from './attack-motion';
+import { FOOT_FRAMES, FOOT_STRIDE, walkPose } from './foot-motion';
 import { GALLOP_STRIDE, gallopBody } from './equine-gallop';
+import { type Work, WORK_FRAMES, workPose } from './work-motion';
 import type { Prim } from './raster';
 import {
   type BeastLook,
@@ -25,14 +27,14 @@ import {
  * de poses; el generador de texturas la pinta en las 5 direcciones.
  */
 
-export type AnimName = 'idle' | 'walk' | 'attack' | 'die' | 'chop' | 'mine' | 'farm' | 'build' | 'deploy' | 'ready';
+export type AnimName = 'idle' | 'walk' | 'attack' | 'die' | Work | 'deploy' | 'ready';
 
 export interface AnimSpec {
   readonly name: AnimName;
   readonly frames: number;
   /** Duración de cada fotograma (las de ataque se ajustan a la cadencia de la unidad). */
   readonly frameMs: number;
-  /** Fotograma de contacto o disparo sincronizado con el golpe de la simulación. */
+  /** Fotograma de contacto de la herramienta o de impacto/disparo durante el ataque. */
   readonly impactFrame?: number;
 }
 
@@ -79,30 +81,41 @@ const LARGE = { cell: 48, originX: 24, originY: 42 } as const;
 /** Fotogramas de un ciclo de andar (dos pasos). */
 export const WALK_FRAMES = 8;
 
-const ATTACK_ANIM: AnimSpec = { name: 'attack', frames: ATTACK_FRAMES, frameMs: 92, impactFrame: ATTACK_IMPACT };
+const ATTACK_ANIM: AnimSpec = { name: 'attack', frames: 7, frameMs: 92, impactFrame: 3 };
+const IDLE_FRAMES = 8;
+// Un paso atrás, fallan las rodillas y los brazos se abren al llegar al suelo.
+const FALL: readonly HumanPose[] = [
+  { stance: -1.12, lean: -5, armR: 18, armL: 22, elbowR: 32, elbowL: 40 },
+  { stance: -1.87, bob: -1.54, weightShift: -0.83, lean: -12, twist: 16, armR: 42, armL: 31, armROut: 32, elbowL: 31 },
+  { fall: 39, bob: -2.05, legL: 47, kneeL: 3.46, legR: 42, kneeR: 3.2, armR: 54, armL: 29, armROut: 60, armLOut: 34, twist: 11 },
+  { fall: 72, bob: -1.36, legL: 40, kneeL: 3.25, legR: 22, kneeR: 1.48, armR: 35, armL: 20, armROut: 66, armLOut: 45, twist: 6 },
+  { fall: 90, bob: -0.58, legL: 26, kneeL: 2.16, legR: 5, kneeR: 0.41, armR: 4, armL: 6, armROut: 54, armLOut: 36, headTurn: -25 },
+];
+
 const HUMAN_ANIMS: readonly AnimSpec[] = [
-  { name: 'idle', frames: 2, frameMs: 600 },
-  { name: 'walk', frames: WALK_FRAMES, frameMs: 85 },
-  ATTACK_ANIM,
-  { name: 'die', frames: 5, frameMs: 100 },
+  { name: 'idle', frames: IDLE_FRAMES, frameMs: 315 },
+  { name: 'walk', frames: FOOT_FRAMES, frameMs: 42 },
+  { name: 'attack', frames: ATTACK_FRAMES, frameMs: 54, impactFrame: ATTACK_IMPACT },
+  { name: 'die', frames: FALL.length, frameMs: 100 },
 ];
 const VILLAGER_ANIMS: readonly AnimSpec[] = [
   ...HUMAN_ANIMS,
-  { name: 'chop', frames: 4, frameMs: 130 },
-  { name: 'mine', frames: 4, frameMs: 130 },
-  { name: 'farm', frames: 4, frameMs: 170 },
-  { name: 'build', frames: 4, frameMs: 110 },
+  { name: 'chop', frames: WORK_FRAMES, frameMs: 88, impactFrame: 6 },
+  { name: 'mine', frames: WORK_FRAMES, frameMs: 96, impactFrame: 6 },
+  { name: 'farm', frames: WORK_FRAMES, frameMs: 94, impactFrame: 5 },
+  { name: 'build', frames: WORK_FRAMES, frameMs: 70, impactFrame: 5 },
+  { name: 'forage', frames: WORK_FRAMES, frameMs: 110 },
+  { name: 'carve', frames: WORK_FRAMES, frameMs: 90 },
 ];
 
-type Style = 'melee' | 'thrust' | 'bow' | 'crossbow' | 'gun' | 'staff' | 'throw' | 'couch';
+type Style = 'melee' | 'thrust' | 'bow' | 'crossbow' | 'gun' | 'staff';
 
 function styleOf(w: Weapon): Style {
   switch (w) {
     case 'spear':
     case 'pike':
+    case 'halberd':
       return 'thrust';
-    case 'lance':
-      return 'couch';
     case 'bow':
     case 'longbow':
       return 'bow';
@@ -112,8 +125,6 @@ function styleOf(w: Weapon): Style {
       return 'gun';
     case 'staff':
       return 'staff';
-    case 'javelin':
-      return 'throw';
     default:
       return 'melee';
   }
@@ -123,9 +134,7 @@ function styleOf(w: Weapon): Style {
 function rest(style: Style): HumanPose {
   switch (style) {
     case 'thrust':
-      return { armR: 17, elbowR: 20, tool: 135, armL: 6, elbowL: 12, lean: 2 };
-    case 'couch':
-      return { armR: 39, tool: 57, armL: 25, elbowL: 26, lean: 4 };
+      return { grip: grip(2.92, 3.35, 2.45, 76, 8), armL: 9, elbowL: 15, lean: 2 };
     case 'bow':
       return { armR: 9, elbowR: 12 };
     case 'crossbow':
@@ -134,117 +143,68 @@ function rest(style: Style): HumanPose {
       return { lean: 3 };
     case 'staff':
       return { armR: 16, elbowR: 36, armL: 7, lean: 6 };
-    case 'throw':
-      return { armR: 30, tool: 120, armL: 20 };
     default:
-      return { armR: 9, elbowR: 16, tool: 33, armL: 14 };
+      return { armR: 15, elbowR: 45, tool: 62, armL: 24, elbowL: 52 };
   }
 }
-
-const WORK: Readonly<Record<'chop' | 'mine' | 'farm' | 'build', { readonly weapon: Weapon; readonly poses: readonly HumanPose[] }>> = {
-  chop: {
-    weapon: 'axe',
-    poses: [
-      { armR: 150, armL: 140, tool: 10, lean: -6 },
-      { armR: 115, armL: 105, tool: 30, lean: 4 },
-      { armR: 70, armL: 62, tool: 45, lean: 16 },
-      { armR: 40, armL: 36, tool: 40, lean: 10 },
-    ],
-  },
-  mine: {
-    weapon: 'pick',
-    poses: [
-      { armR: 170, armL: 160, tool: 0, lean: -8 },
-      { armR: 125, armL: 115, tool: 25, lean: 4 },
-      { armR: 70, armL: 64, tool: 45, lean: 18 },
-      { armR: 45, armL: 40, tool: 40, lean: 12 },
-    ],
-  },
-  farm: {
-    weapon: 'hoe',
-    poses: [
-      { armR: 75, armL: 60, tool: 30, lean: 18 },
-      { armR: 92, armL: 78, tool: 20, lean: 14 },
-      { armR: 58, armL: 50, tool: 40, lean: 24 },
-      { armR: 45, armL: 40, tool: 45, lean: 22 },
-    ],
-  },
-  build: {
-    weapon: 'hammer',
-    poses: [
-      { armR: 125, armL: 50, tool: 40, lean: 14 },
-      { armR: 85, armL: 50, tool: 40, lean: 16 },
-      { armR: 45, armL: 50, tool: 40, lean: 20 },
-      { armR: 95, armL: 50, tool: 40, lean: 15 },
-    ],
-  },
-};
 
 /** Cómo lleva cada oficio su herramienta al andar y en reposo, y con qué mano. */
 const JOB_CARRY: Readonly<Record<Exclude<Job, 0>, { readonly weapon: Weapon; readonly pose: HumanPose; readonly hand: 'R' | 'L' }>> = {
   // Hacha, pico y azada, cruzados sobre el pecho; el martillo, en alto delante; la cesta, colgada del antebrazo.
-  [Job.Wood]: { weapon: 'axe', pose: { armR: 15, elbowR: 80, tool: 75, toolRoll: 38 }, hand: 'R' },
-  [Job.Mine]: { weapon: 'pick', pose: { armR: 15, elbowR: 80, tool: 75, toolRoll: 38 }, hand: 'R' },
-  [Job.Farm]: { weapon: 'hoe', pose: { armR: 15, elbowR: 80, tool: 78, toolRoll: 30 }, hand: 'R' },
+  [Job.Wood]: { weapon: 'axe', pose: { armR: 11, elbowR: 68, tool: 73, toolRoll: 25 }, hand: 'R' },
+  [Job.Mine]: { weapon: 'pick', pose: { armR: 11, elbowR: 68, tool: 73, toolRoll: 25 }, hand: 'R' },
+  [Job.Farm]: { weapon: 'hoe', pose: { armR: 11, elbowR: 68, tool: 74, toolRoll: 24 }, hand: 'R' },
   [Job.Forage]: { weapon: 'basket', pose: { armL: 8, elbowL: 80 }, hand: 'L' },
-  [Job.Build]: { weapon: 'hammer', pose: { armR: 12, elbowR: 75, tool: 75, toolRoll: 8 }, hand: 'R' },
+  [Job.Build]: { weapon: 'hammer', pose: { armR: 14, elbowR: 69, tool: 72, toolRoll: 10 }, hand: 'R' },
 };
 
-/** Poses de una persona (a pie o montada) para una animación. */
-function humanPose(look: HumanLook, anim: AnimName, f: number, job: Job = Job.None): HumanPose {
+/** Poses de una persona a pie para una animación. */
+function humanPose(look: HumanLook, anim: AnimName, f: number, job: Job = Job.None, loaded = false): HumanPose {
   const style = styleOf(look.weapon);
   const carried = job !== Job.None && (anim === 'idle' || anim === 'walk') ? JOB_CARRY[job] : null;
-  const base: HumanPose = carried ? { ...rest(style), ...carried.pose, weapon: carried.weapon } : rest(style);
+  const casual = { armR: 4, armL: 4, elbowR: 15, elbowL: 15 };
+  const base: HumanPose = carried ? { ...casual, ...carried.pose, weapon: carried.weapon }
+    : look.weapon === 'none' ? casual : rest(style);
   switch (anim) {
     case 'idle': {
-      const relaxed = look.weapon === 'none' ? { elbowL: base.elbowL ?? 14, elbowR: base.elbowR ?? 14 } : {};
-      return { legL: 6, legR: -8, ...base, ...relaxed, armL: (base.armL ?? 0) + f * 3, armR: (base.armR ?? 0) + (style === 'melee' && !carried ? f * 2 : 0) };
-    }
-    case 'walk': {
-      // Medio paso de desfase: así los fotogramas son poses distintas. La pierna que avanza dobla mucho la
-      // rodilla al pasar bajo el cuerpo (el pie se levanta) y la de apoyo va casi recta; la cadera baja al
-      // apoyar con las piernas abiertas, el cuerpo se inclina un poco y los brazos van al contrario que las piernas.
-      const phase = (2 * Math.PI * (f + 0.5)) / WALK_FRAMES;
-      const s = Math.sin(phase);
-      const c = Math.cos(phase);
-      const swingR = carried?.hand === 'R' ? 4 : style === 'melee' || style === 'staff' || style === 'bow' ? 18 : 6;
-      const swingL = carried?.hand === 'L' ? 4 : 18;
-      const knee = (k: number) => 1.9 * Math.max(0, k) ** 1.3 + 0.25 * Math.max(0, -k);
-      const step = look.dress || look.robe ? 0.79 : 1;
+      const phase = 2 * Math.PI * f / IDLE_FRAMES;
+      const breath = Math.sin(phase);
       return {
         ...base,
-        bob: -0.8 * s * s,
-        lean: (base.lean ?? 0) + 3,
-        legL: 24 * s * step,
-        legR: -24 * s * step,
-        kneeL: knee(c) * step,
-        kneeR: knee(-c) * step,
-        armL: (base.armL ?? 0) - swingL * s,
-        armR: (base.armR ?? 0) + swingR * s,
-        ...(look.weapon === 'none' ? { elbowL: base.elbowL ?? 12 + 16 * Math.max(0, -s), elbowR: base.elbowR ?? 12 + 16 * Math.max(0, s) } : {}),
+        stance: -0.94,
+        bob: 0.32 + 0.22 * breath,
+        lean: (base.lean ?? 0) + 1.4 - 1.6 * breath,
+        weightShift: 0.18 * Math.sin(phase - 0.9),
+        twist: 3 * Math.sin(phase - 0.4),
+        headTurn: 10 * Math.max(0, -breath),
+        armL: (base.armL ?? 0) + 3 * breath,
+        armR: (base.armR ?? 0) + 3 * Math.sin(phase - 0.6),
       };
+    }
+    case 'walk': {
+      const swingR = carried?.hand === 'R' ? 5 : look.weapon === 'none' ? 23 : style === 'melee' ? 8 : 13;
+      const swingL = carried?.hand === 'L' || look.shield ? 6 : 22;
+      return walkPose(f, base, swingL, swingR, loaded);
     }
     case 'attack':
       return attackPose(look.weapon, f, false, !!look.shield);
     case 'die':
-      // Suelta el arma al caer.
-      return { fall: [0, 24, 50, 74, 90][f], armR: [20, 60, 110, 150, 160][f], armL: [20, 50, 100, 140, 150][f], legL: [0, -10, -15, -5, 0][f], weapon: 'none' };
+      return { ...FALL[f], weapon: 'none' };
     case 'chop':
     case 'mine':
     case 'farm':
     case 'build':
-      return { ...WORK[anim].poses[f], weapon: WORK[anim].weapon };
+    case 'forage':
+    case 'carve':
+      return workPose(anim, f);
     default:
       return base;
   }
 }
 
 function infantry(look: HumanLook, anims: readonly AnimSpec[] = HUMAN_ANIMS): UnitModel {
-  return { ...FOOT, anims, bigRing: false, stride: HUMAN_STRIDE, pose: (anim, f) => human(look, humanPose(look, anim, f)) };
+  return { ...FOOT, anims, bigRing: false, stride: FOOT_STRIDE, pose: (anim, f) => human(look, humanPose(look, anim, f)) };
 }
-
-/** Casillas por ciclo de andar de una persona (dos pasos). */
-const HUMAN_STRIDE = 0.7;
 
 const GALLOP_FRAMES = 24;
 const CAVALRY_ANIMS = HUMAN_ANIMS.map((spec) => spec.name === 'walk' ? { ...spec, frames: GALLOP_FRAMES, frameMs: 32 } : spec);
@@ -254,10 +214,20 @@ function horseWalk(phase: number): BeastPose {
   return { walk: phase, bob: 0.19 * Math.cos(beat), headDown: 5 + 6 * Math.sin(beat - 0.48) };
 }
 
+/** La lanza se lleva en alto o se adelanta por el costado del caballo. */
+function ridingPose(weapon: Weapon, wave: number, running: boolean): HumanPose {
+  const carry = { armL: 31, elbowL: 36 + 4 * wave };
+  if (weapon === 'lance' || weapon === 'spear' || weapon === 'javelin') {
+    const elevation = running ? (weapon === 'lance' ? 34 : 51) : (weapon === 'javelin' ? 58 : 66);
+    return { ...carry, grip: grip(3.21, 3.55 + wave * 0.22, 2.92, elevation + 3.5 * wave, 9) };
+  }
+  return { ...carry, armR: 31, elbowR: 52, armROut: 21, tool: 71 + 4 * wave, weaponYaw: 12 };
+}
+
 function cavalry(look: HumanLook, horse: BeastLook = HORSE): UnitModel {
   return {
-    // Celda grande: el caballo, más largo, cabe también cuando cae de lado.
-    ...LARGE,
+    // Margen para la lanza extendida y el penacho al caer.
+    cell: 56, originX: 28, originY: 47,
     anims: CAVALRY_ANIMS,
     bigRing: true,
     turn: 28,
@@ -267,13 +237,14 @@ function cavalry(look: HumanLook, horse: BeastLook = HORSE): UnitModel {
         const phase = (f + 0.26) / GALLOP_FRAMES;
         const beat = 2 * Math.PI * phase;
         const motion = gallopBody(phase);
-        const seat = rest(styleOf(look.weapon));
+        const seat = ridingPose(look.weapon, Math.sin(beat - 0.58), true);
         return rider(
           look, horse,
           {
             ...seat,
             lean: (seat.lean ?? 0) + 9.5 + 2.4 * Math.sin(beat - 0.58) - motion.bodyPitch * 0.62,
-            bob: 0.18 + 0.16 * Math.sin(beat - 1.13),
+            bob: 0.33 + 0.35 * Math.sin(beat - 1.13),
+            cloth: 0.96 + 0.24 * Math.sin(beat - 1.6),
             armL: 32,
             elbowL: 35 + 5 * Math.sin(beat + 0.29),
           },
@@ -281,12 +252,30 @@ function cavalry(look: HumanLook, horse: BeastLook = HORSE): UnitModel {
         );
       }
       if (anim === 'attack') {
-        const head = look.weapon === 'lance' ? [-1, -4, 0, 12, 9, 3, 0] : [0, -3, -1, 7, 5, 2, 0];
-        return rider(look, horse, attackPose(look.weapon, f, true), { headDown: head[f], bob: f === ATTACK_IMPACT ? -0.28 : 0 });
+        // Recoge los anteriores, carga la grupa y vuelve a plantar las manos al descargar el golpe.
+        const power = look.weapon === 'lance' || horse.barding ? 1 : 0.65;
+        const rear = power * Math.sin(Math.PI * Math.min(1, f / ATTACK_IMPACT)) ** 2;
+        const hit = power * Math.max(0, 1 - Math.abs(f - ATTACK_IMPACT) / 3);
+        const swing = attackPose(look.weapon, f, true);
+        return rider(look, horse, { ...swing, cloth: 0.2 + 0.5 * hit, lean: (swing.lean ?? 0) + rear * 5 }, {
+          headDown: 1 - rear * 5 + hit * 13, muzzleTilt: 1 + rear * 9 + hit * 6,
+          bodyPitch: -9 * rear + 3.4 * hit, bob: 0.85 * rear - 0.49 * hit,
+          surge: -0.7 * rear + 0.8 * hit, rear, tailSwing: 21 * (hit - rear),
+        });
       }
-      const hp = humanPose(look, 'idle', anim === 'die' ? 0 : f);
-      const bp: BeastPose = anim === 'die' ? { fall: [0, 22, 50, 76, 90][f] } : { headDown: f * 6 };
-      return rider(look, horse, bp.fall ? { ...hp, weapon: 'none' } : hp, bp);
+      const dying = anim === 'die';
+      const phase = dying ? 0 : 2 * Math.PI * f / IDLE_FRAMES;
+      const breath = Math.sin(phase);
+      const hp = ridingPose(look.weapon, breath, false);
+      if (dying) {
+        return rider(look, horse, { ...hp, weapon: 'none', grip: undefined, lean: f * 6, armR: 18 + f * 16 },
+          { fall: [0, 15, 41, 69, 90][f], bob: -0.36 * f, headDown: 6 * f });
+      }
+      return rider(look, horse, { ...hp, headTurn: -13 * Math.max(0, -breath), lean: 3 - 1.9 * breath }, {
+        headDown: 4 + 8 * Math.max(0, -breath) - 2 * breath,
+        muzzleTilt: 3 + 5 * Math.sin(phase - 0.65), bob: 0.17 * breath,
+        tailSwing: 26 * Math.sin(phase + 0.63) * Math.max(0, Math.cos(phase + 0.63) + 0.4),
+      });
     },
   };
 }
@@ -349,11 +338,11 @@ function villagers(): UnitModel {
     bigRing: false,
     looks: VILLAGERS.map((v) => v.name),
     jobs: true,
-    stride: HUMAN_STRIDE,
+    stride: FOOT_STRIDE,
     pose: (anim, f, look = 0, job = Job.None, resource) => {
       const l = VILLAGERS[((look % VILLAGERS.length) + VILLAGERS.length) % VILLAGERS.length].look;
       const load = anim === 'idle' || anim === 'walk' ? resource : undefined;
-      return human(l, { ...humanPose(l, anim, f, load === undefined ? job : Job.None), load });
+      return human(l, { ...humanPose(l, anim, f, load === undefined ? job : Job.None, load !== undefined), load });
     },
   };
 }
@@ -404,7 +393,7 @@ function make(type: UnitType): UnitModel {
       // Batidor: jinete ligero con chaperón de paño, capa y una lanza corta, sobre un rocín bayo.
       return cavalry(
         { tunic: 'gambeson', sleeves: 'undyed', head: 'chaperon', headMat: 'brown', weapon: 'spear', belt: true, cloak: 'teamCloth' },
-        { ...HORSE, coat: 'horseDun', body: [4.2, 4.4, 11.6], legThick: 1.15 },
+        { ...HORSE, coat: 'horseDun', body: [4.85, 5.38, 13.95], legThick: 1.29 },
       );
     case UnitType.LightCavalry:
       return cavalry({ tunic: 'teamCloth', sleeves: 'mail', head: 'nasal', weapon: 'sword', shield: 'round' });
@@ -416,9 +405,9 @@ function make(type: UnitType): UnitModel {
       // Gendarme: arnés blanco completo, celada y lanza, sobre un caballo oscuro con barda.
       return cavalry({ tunic: 'steel', sleeves: 'steel', legs: 'steel', head: 'sallet', weapon: 'lance', sash: true }, { ...HORSE, coat: 'horseDark', barding: true });
     case UnitType.Knight:
-      return cavalry({ tunic: 'teamCloth', sleeves: 'mail', head: 'great', weapon: 'lance', shield: 'kite' }, { ...HORSE, coat: 'horseGrey' });
+      return cavalry({ tunic: 'teamCloth', sleeves: 'mail', head: 'great', weapon: 'lance', shield: 'kite', cloak: 'team', belt: true, legs: 'mail' }, { ...HORSE, coat: 'horseGrey' });
     case UnitType.HeavyKnight:
-      return cavalry({ tunic: 'steel', sleeves: 'steel', head: 'great', weapon: 'bigSword', shield: 'kite', sash: true }, { ...HORSE, coat: 'horseGrey', barding: true });
+      return cavalry({ tunic: 'steel', sleeves: 'steel', head: 'great', weapon: 'bigSword', shield: 'kite', sash: true, cloak: 'team', legs: 'steel' }, { ...HORSE, coat: 'horseGrey', barding: true });
     case UnitType.Sheep:
       return animal(
         { coat: 'sheepWool', dark: 'sheepFace', body: [3.4, 3, 5.2], legLen: 2.4, legThick: 0.85, socks: 1, neck: { len: 1.8, angle: 50, thick: 1.6 }, head: [1.8, 2, 2.6], headAngle: 105, muzzle: 0.75, ears: 0.8, tail: 1.2, extra: 'wool' },
