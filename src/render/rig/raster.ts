@@ -18,11 +18,10 @@ export type Ramps = Readonly<Record<string, readonly [string, string, string, st
 export type Face = '+u' | '-u' | '+v' | '-v' | '+w' | '-w';
 
 /**
- * Forma de una pieza: caja, elipsoide, cilindro (redondo en u–w, plano en los extremos de v) o caja de
- * esquinas redondeadas. Las redondas se sombrean píxel a píxel según su normal: cabezas, miembros y cuerpos
- * dejan de verse como bloques.
+ * El cilindro tiene tapas planas. El óvalo mantiene la sección elíptica en u–w pero
+ * redondea los extremos: permite modelar una mandíbula, un peto o un músculo.
  */
-export type Shape = 'box' | 'ell' | 'cyl' | 'rbox';
+export type Shape = 'box' | 'ell' | 'cyl' | 'oval' | 'rbox';
 
 /** Pieza orientada: centro, ejes locales (unitarios y ortogonales) y semilados. */
 export interface Prim {
@@ -199,6 +198,8 @@ const FACES: readonly { face: Face; axis: 0 | 1 | 2; sign: 1 | -1 }[] = [
 const METALS = new Set(['steel', 'iron', 'gold']);
 /** Medio vector entre la luz y la cámara, para el brillo. */
 const HALF: Vec3 = normalize(add(LIGHT, CAMERA));
+/** El cielo se refleja en los bordes de metal que miran hacia la derecha. */
+const SKY: Vec3 = normalize([0.89, 0.39, 0.24]);
 /** Base del espacio de la luz (para las sombras propias): dos ejes perpendiculares a ella. */
 const LIGHT_A: Vec3 = normalize(cross([0, 1, 0], LIGHT));
 const LIGHT_B: Vec3 = cross(LIGHT, LIGHT_A);
@@ -402,14 +403,19 @@ export function rasterize(prims: readonly Prim[], dir: Direction, o: RasterOptio
   const shade = new Uint8Array(width * height);
   const shine = new Float32Array(width * height);
   forEachSample(prims, toView, CAMERA, (s) => {
-    const sx = Math.round(o.originX + s.vx - 0.5);
-    const sy = Math.round(o.originY - s.vy + s.vz * TILT - 0.5);
+    const x = o.originX + s.vx - 0.5;
+    const y = o.originY - s.vy + s.vz * TILT - 0.5;
+    const sx = Math.round(x);
+    const sy = Math.round(y);
     if (sx < 0 || sy < 0 || sx >= width || sy >= height) return;
+    // Favorece la muestra central para que los cantos finos y los rasgos de la cara
+    // conserven su dibujo en vez de ocupar todo píxel que rozan al girar.
+    const p = prims[s.pi];
     let d = s.vz + s.vy * TILT;
+    if (p.shape && p.shape !== 'box') d -= 1.4 * ((x - sx) ** 2 + (y - sy) ** 2);
     const k = sy * width + sx;
     // Los detalles pintados ganan a la cara en el mismo píxel; si ni así se ven, ni se pintan.
     if (d + 0.05 <= depth[k]) return;
-    const p = prims[s.pi];
     let mat = p.mat;
     let delta = 0;
     if (p.paint) {
@@ -440,10 +446,13 @@ export function rasterize(prims: readonly Prim[], dir: Direction, o: RasterOptio
     depth[k] = d;
     mats[k] = indexOf(mat);
     owner[k] = s.pi;
-    lightv[k] = s.nx * LIGHT[0] + s.ny * LIGHT[1] + s.nz * LIGHT[2];
+    const metal = METALS.has(mat);
+    const sun = s.nx * LIGHT[0] + s.ny * LIGHT[1] + s.nz * LIGHT[2];
+    const sky = s.nx * SKY[0] + s.ny * SKY[1] + s.nz * SKY[2];
+    lightv[k] = metal ? Math.max(sun, (sky - 0.79) * 4) : sun;
     deltas[k] = delta;
     shade[k] = shadowed;
-    shine[k] = METALS.has(mat) ? s.nx * HALF[0] + s.ny * HALF[1] + s.nz * HALF[2] : -1;
+    shine[k] = metal ? s.nx * HALF[0] + s.ny * HALF[1] + s.nz * HALF[2] : -1;
   });
 
   // Suavizado: la luz de cada píxel con la de sus vecinos de la misma pieza, y las sombras sin motas sueltas.
@@ -570,6 +579,19 @@ function surface(shape: Shape, axis: 0 | 1 | 2, sign: 1 | -1, p: [number, number
       n[0] = p[0];
       n[1] = 0;
       n[2] = p[2];
+      return;
+    }
+    case 'oval': {
+      // Superficie (x² + z²)² + y⁴ = 1 y su gradiente, salvo factor común.
+      const r2 = p[0] * p[0] + p[2] * p[2];
+      const y2 = p[1] * p[1];
+      const m = Math.sqrt(Math.sqrt(r2 * r2 + y2 * y2));
+      n[0] = p[0] * r2;
+      n[1] = p[1] * y2;
+      n[2] = p[2] * r2;
+      p[0] /= m;
+      p[1] /= m;
+      p[2] /= m;
       return;
     }
     case 'rbox': {

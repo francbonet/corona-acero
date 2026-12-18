@@ -47,8 +47,8 @@ Cada sprite usa **4 tonos reservados** (por ejemplo magentas puros, que no apare
 
 | Elemento | Huella | Ancho del lienzo | Alto aproximado |
 |---|---|---|---|
-| Unidad a pie | 1 casilla | 48 px | 22–26 px más el arma |
-| Unidad a caballo | 1 casilla | 56 px | 27–33 px más la lanza |
+| Unidad a pie | 1 casilla | 48 px | 22–28 px más el arma |
+| Unidad a caballo | 1 casilla | 56 px | 31–36 px más la lanza |
 | Asedio | 1 casilla | 48 px | 40 px |
 | Árbol | 1 casilla | 32 px | 48 px |
 | Edificio 2×2 | 2×2 | 64 px | 64–72 px |
@@ -72,14 +72,14 @@ Cada sprite usa **4 tonos reservados** (por ejemplo magentas puros, que no apare
 | Talar, minar, cultivar, construir, recoger bayas y despiezar | 10 | 70–110 ms según el oficio |
 | Transportar recursos | 16 | Como al andar, con menor oscilación del torso |
 
-- **Proporciones**: las personas miden unos 22 px sin sombrero, unas 6,7 cabezas. El hombro y el talle marcan el corte de la ropa. Las manos y las botas se estrechan hacia las puntas y los personajes apoyan un pie ligeramente por delante del otro en reposo.
-- **Sombreado**: bloques de luz y sombra con un tono de transición en la parte iluminada. El acero, el hierro y el oro tienen reflejos puntuales. Los bordes iluminados son más claros y cada pieza puede proyectar sombra sobre las demás.
+- **Proporciones.** Las personas miden unos 22 px sin sombrero, unas 6,7 cabezas. El pecho se estrecha hasta el cinturón y el faldón se abre con la zancada. En reposo los soldados retrasan un pie y giran los hombros hacia el arma. Las botas permanecen plantadas durante todo el ciclo de respiración.
+- **Sombreado.** Los bloques de luz y sombra tienen un tono de transición en la parte iluminada. El acero, el hierro y el oro reflejan el sol y recogen luz del cielo por el borde derecho. Cada pieza puede proyectar sombra sobre las demás.
 - **Detalle**: los rostros se resumen en la sombra de la ceja y la nariz, el pelo y la barba. Los pliegues marcan los faldones, las capas y los delantales. El equipo militar se distingue por los pespuntes del gambesón, la trama de la malla y las juntas de la armadura.
 - **Aldeanos**: hay cuatro aspectos con ropas de lana parda, oliva y gris. El campesino lleva barba y faldón, la campesina pañuelo y delantal, el mozo lleva el pelo largo y la moza cofia y vestido. El color del jugador aparece en el pañuelo y los puños.
 - **Herramienta del oficio**. Al andar y en reposo, cada aldeano lleva la herramienta de su tarea. El hacha (leñador), el pico (minero) y la azada (granjero) van cruzados sobre el pecho, de cara a la cámara para que se lean. El constructor lleva el martillo en alto y quien recolecta, una cesta con bayas en el brazo.
 - **Transporte de recursos**. Los aldeanos sujetan con las dos manos un haz de troncos, una cesta de comida, una caja de piedras o un saco de mineral de oro. La carga acompaña el movimiento del torso y el aldeano se inclina más al llevar madera o piedra.
 - **Oficios.** Al talar, picar o cavar, las dos manos siguen el mango y las rodillas se flexionan durante el golpe. La cabeza de la herramienta levanta astillas o polvo. Para recoger bayas se acerca la mano al arbusto y se vuelve a la cesta. El aldeano se agacha para despiezar la caza con un cuchillo.
-- **Caballos.** El jinete mantiene las botas en los estribos y las riendas unidas a la mano izquierda. Al atacar, el caballo carga el peso en la grupa y baja los anteriores al golpear. La crin, la cola, el penacho y la capa acompañan el movimiento. Los caballeros llevan visera, escudo y ribetes dorados. El caballero acorazado y el gendarme se distinguen por los dos paños de la gualdrapa.
+- **Caballos.** El jinete mantiene las botas en los estribos y las riendas unidas a la mano izquierda. Al atacar, el caballo carga el peso en la grupa y baja los anteriores al golpear. Los mechones de la crin siguen la curva del cuello y se mueven con un pequeño desfase. Los caballos ligeros llevan petral de cuero y manta del color del jugador. La testera metálica y los dos paños de la gualdrapa distinguen al caballero acorazado y al gendarme.
 - **Sombra**: cada unidad lleva bajo los pies una elipse oscura translúcida, más grande la de la caballería y el asedio.
 - **Desplazamiento.** A pie son 16 fotogramas para dos pasos, con brazos y piernas en oposición. La suela retrocede lo que avanza el cuerpo mientras apoya. Al despegar, el pie se inclina y describe un arco. La caballería galopa en 24 fotogramas. Apoya primero los posteriores y después los anteriores, uno por uno, y recoge las patas bajo el cuerpo en la fase de suspensión. El jinete se inclina hacia delante con las botas en los estribos y la mano en las riendas. El caballo del carro sigue al paso, con cuatro apoyos. El ciclo avanza con la distancia recorrida.
 - **Barca de reconocimiento.** Casco ligero de madera y vela de lino con una banda del jugador. La barca se balancea sobre la línea de flotación, con un remero en el banco de proa y un timonel a popa.

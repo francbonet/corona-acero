@@ -131,12 +131,12 @@ function styleOf(w: Weapon): Style {
 }
 
 /** Postura de reposo de los brazos según el arma. */
-function rest(style: Style): HumanPose {
+function rest(style: Style, look: HumanLook): HumanPose {
   switch (style) {
     case 'thrust':
-      return { grip: grip(2.92, 3.35, 2.45, 76, 8), armL: 9, elbowL: 15, lean: 2 };
+      return { grip: grip(3.12, 4.12, 3.41, 72, 35), armL: 1, elbowL: 31, lean: 3 };
     case 'bow':
-      return { armR: 9, elbowR: 12 };
+      return { armR: -7, elbowR: 39, lean: 4, twist: 31 };
     case 'crossbow':
       return { armR: 42, armL: 48 };
     case 'gun':
@@ -144,7 +144,8 @@ function rest(style: Style): HumanPose {
     case 'staff':
       return { armR: 16, elbowR: 36, armL: 7, lean: 6 };
     default:
-      return { armR: 15, elbowR: 45, tool: 62, armL: 24, elbowL: 52 };
+      if (look.weapon === 'bigSword' && !look.shield) return { grip: grip(1.05, 3.21, 4.32, 54, 29, -1.32) };
+      return { armR: 19, elbowR: 49, tool: 73, weaponYaw: 31, armL: 13, elbowL: 65 };
   }
 }
 
@@ -162,20 +163,24 @@ const JOB_CARRY: Readonly<Record<Exclude<Job, 0>, { readonly weapon: Weapon; rea
 function humanPose(look: HumanLook, anim: AnimName, f: number, job: Job = Job.None, loaded = false): HumanPose {
   const style = styleOf(look.weapon);
   const carried = job !== Job.None && (anim === 'idle' || anim === 'walk') ? JOB_CARRY[job] : null;
-  const casual = { armR: 4, armL: 4, elbowR: 15, elbowL: 15 };
+  const casual = { armR: 6, armL: -12, elbowR: 13, elbowL: 31 };
   const base: HumanPose = carried ? { ...casual, ...carried.pose, weapon: carried.weapon }
-    : look.weapon === 'none' ? casual : rest(style);
+    : look.weapon === 'none' ? casual : rest(style, look);
   switch (anim) {
     case 'idle': {
       const phase = 2 * Math.PI * f / IDLE_FRAMES;
       const breath = Math.sin(phase);
+      // Pie de ataque adelantado y hombro contrario al frente. Al respirar,
+      // el peso pasa de un apoyo al otro sin que las botas se deslicen.
+      const guard = look.weapon !== 'none' && style !== 'staff';
       return {
         ...base,
-        stance: -0.94,
-        bob: 0.32 + 0.22 * breath,
-        lean: (base.lean ?? 0) + 1.4 - 1.6 * breath,
-        weightShift: 0.18 * Math.sin(phase - 0.9),
-        twist: 3 * Math.sin(phase - 0.4),
+        stance: guard ? { left: -2.52, right: 1.13 } : { left: -1.96, right: 0.76 },
+        bob: (guard ? 0.19 : 0.32) + 0.12 * breath,
+        lean: (base.lean ?? 0) + (guard ? 3 : 1.5) - 1.3 * breath,
+        weightShift: -0.31 + 0.21 * Math.sin(phase - 0.9),
+        twist: (base.twist ?? (guard ? -12 : -6)) + 3 * Math.sin(phase - 0.4),
+        cloth: 0.08 + 0.07 * Math.cos(phase - 0.7),
         headTurn: 10 * Math.max(0, -breath),
         armL: (base.armL ?? 0) + 3 * breath,
         armR: (base.armR ?? 0) + 3 * Math.sin(phase - 0.6),
@@ -393,7 +398,7 @@ function make(type: UnitType): UnitModel {
       // Batidor: jinete ligero con chaperón de paño, capa y una lanza corta, sobre un rocín bayo.
       return cavalry(
         { tunic: 'gambeson', sleeves: 'undyed', head: 'chaperon', headMat: 'brown', weapon: 'spear', belt: true, cloak: 'teamCloth' },
-        { ...HORSE, coat: 'horseDun', body: [4.85, 5.38, 13.95], legThick: 1.29 },
+        { ...HORSE, coat: 'horseDun', body: [5.43, 6.46, 16.32], legThick: 1.36 },
       );
     case UnitType.LightCavalry:
       return cavalry({ tunic: 'teamCloth', sleeves: 'mail', head: 'nasal', weapon: 'sword', shield: 'round' });

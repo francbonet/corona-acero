@@ -230,6 +230,13 @@ describe('formas redondeadas y líneas interiores', () => {
     expect(opaque(tapered)).toBeLessThan(opaque(straight));
   });
 
+  it('el óvalo redondea las tapas y conserva más volumen en los extremos que el elipsoide', () => {
+    const piece = box([0, 9, 0], [14, 16, 10], 'steel');
+    const area = (shape: 'cyl' | 'oval' | 'ell') => opaque(rasterize([shaped(piece, shape)], 'SW', opts));
+    expect(area('oval')).toBeLessThan(area('cyl'));
+    expect(area('oval')).toBeGreaterThan(area('ell'));
+  });
+
   it('la pieza de detrás se oscurece en el borde de la de delante, salvo si son del mismo grupo', () => {
     const back = box([0, 8, -3], [12, 12, 2], 'linen');
     const front = box([0, 6, 3], [4, 6, 2], 'linen');
@@ -347,6 +354,19 @@ describe('doble densidad', () => {
 });
 
 describe('movimiento articulado', () => {
+  it('en guardia se distinguen los apoyos en diagonal y la respiración no desplaza las botas', () => {
+    for (const type of [UnitType.Villager, UnitType.Archer, UnitType.VeteranSwordsman, UnitType.Halberdier]) {
+      const m = unitModel(type);
+      const boots = (frame: number) => m.pose('idle', frame).filter(p => p.mat === 'boot').map(p => p.center);
+      const planted = boots(0);
+      const screenX = ([x, , z]: readonly number[]) => -(x + z) * Math.SQRT1_2;
+      expect(Math.abs(screenX(planted[0]) - screenX(planted[1]))).toBeGreaterThan(2);
+      for (let frame = 1; frame < m.anims.find(a => a.name === 'idle')!.frames; frame++) {
+        boots(frame).forEach((foot, i) => foot.forEach((v, axis) => expect(v).toBeCloseTo(planted[i][axis], 6)));
+      }
+    }
+  });
+
   it('mantiene una suela plantada sin patinar y levanta ambos pies por turnos', () => {
     for (const type of [UnitType.Villager, UnitType.Militia, UnitType.Monk]) {
       const m = unitModel(type);
